@@ -327,19 +327,33 @@ Rebound names keep source-order semantics. A cycle between unique top-level
 bindings is rejected with the complete initialization path.
 
 ### Monadic bind (early return)
-```runa
-= value <- parse_int("42")
-```
+In a function's main block, `= value <- expression` unwraps `Ok(v)` or `Some(v)` and
+binds `v`. An `Err(e)` or `None` short-circuits the remaining statements. The
+operand must return `Result` or `Option`, and the function must return a
+compatible wrapper.
 
-If the expression returns `Ok(v)` or `Some(v)`, binds `v` and continues. If `Err(e)` or `None`, returns immediately (early return). Equivalent to Rust's `?` operator.
-
 ```runa
-> add_parsed(a_str: String, b_str: String) -> Result(Int, String) {
-    = a <- parse_int(a_str)
-    = b <- parse_int(b_str)
-    Ok(a + b)
+> safe_divide(a: Int, b: Int) -> Result(Int, String) {
+    if b == 0 { Err("division by zero") } else { Ok(a / b) }
 }
+
+> doubled_ratio(a: Int, b: Int) -> Result(Int, String) {
+    = quotient <- safe_divide(a, b)
+    Ok(quotient * 2)
+}
+@ print(show(doubled_ratio(42, 2)))  -- Ok(42)
+@ print(show(doubled_ratio(42, 0)))  -- Err(division by zero)
 ```
+
+The builtin `parse_int` returns an `Int`, including its legacy zero fallback
+on invalid text. `<-` cannot turn that conversion into a fallible parser. Use
+`=` for ordinary values, or a parser with an explicit `Result`/`Option` return
+type when conversion failure must propagate. Declared effect operations have
+a separate `<-` form that binds the handler's returned value.
+
+Keep propagation bindings in the function's main block for interpreter/native
+parity. Interpreter propagation across nested blocks and postfix `?` still have
+known differences (tracked in `td-417caa`).
 
 ---
 

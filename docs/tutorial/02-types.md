@@ -75,15 +75,18 @@ match parse_expr(src) {
 }
 
 -- Monadic bind: unwrap or early-return
-> compute(x: String, y: String) -> Result(Int, String) {
-    = a <- parse_int(x)
-    = b <- parse_int(y)
-    = c <- safe_divide(a, b)
+> compute(x: Int, y: Int) -> Result(Int, String) {
+    = c <- safe_divide(x, y)
     Ok(c * 2)
 }
+@ print(show(compute(42, 2)))  -- Ok(42)
+@ print(show(compute(42, 0)))  -- Err(division by zero)
 ```
 
-The `<-` operator unwraps `Ok`/`Some` or returns early on `Err`/`None`. No callback pyramids.
+The `<-` operator unwraps `Ok`/`Some` or returns early on `Err`/`None`. Its
+operand must return `Result` or `Option`; plain values use `=`. In particular,
+the builtin `parse_int` returns an `Int`, so it cannot propagate a parse error
+through `<-`.
 
 ## Next
 

@@ -26,7 +26,16 @@ impl TypeChecker {
         body: &Expr,
         receiver: Option<&Ty>,
     ) {
+        let result = result.map(|result| match receiver {
+            Some(receiver) => Self::canonical_substitute_type_parameters(
+                result,
+                &BTreeMap::from([("Self".into(), receiver.clone())]),
+            ),
+            None => result.clone(),
+        });
+        let previous_return = std::mem::replace(&mut self.monadic_return_type, result.clone());
         self.check_expr(body, Some(name));
+        self.monadic_return_type = previous_return;
         let Some(result) = result else { return };
         let mut locals = ReturnLocals::default();
         for (scope, types) in self.scopes.iter().zip(&self.var_types) {
@@ -79,13 +88,6 @@ impl TypeChecker {
                 }
             }
         }
-        let result = match receiver {
-            Some(receiver) => Self::canonical_substitute_type_parameters(
-                result,
-                &BTreeMap::from([("Self".into(), receiver.clone())]),
-            ),
-            None => result.clone(),
-        };
         self.check_return_expression(name, &result, body, &locals);
     }
 
@@ -102,7 +104,7 @@ impl TypeChecker {
     // A missing inferred argument is a hole, not a fresh rigid variable. Bare
     // constructor parents are partial inference (e.g. None), not proof of a
     // particular type argument. The contextual constructor walk checks fields.
-    fn return_types_compatible(actual: &Ty, expected: &Ty) -> bool {
+    pub(super) fn return_types_compatible(actual: &Ty, expected: &Ty) -> bool {
         let is_hole =
             |ty: &Ty| matches!(ty, Ty::Hole) || matches!(ty, Ty::Var(name) if name == "_");
         if is_hole(actual) || is_hole(expected) {

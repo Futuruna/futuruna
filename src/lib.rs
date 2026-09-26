@@ -12991,13 +12991,13 @@ impl Parser {
             }
             // Parenthesized expression, unit, or tuple
             TokenKind::LParen => {
-                self.advance();
+                let opening = self.advance();
                 while self.peek_kind() == TokenKind::Semi {
                     self.advance();
                 }
                 if self.peek_kind() == TokenKind::RParen {
                     self.advance();
-                    return Ok(ExprKind::Unit.into());
+                    return Ok(Expr::new(ExprKind::Unit, self.span_since(&opening)));
                 }
                 let expr = self.parse_expr()?;
                 while self.peek_kind() == TokenKind::Semi {
@@ -20717,19 +20717,30 @@ impl Interpreter {
                 Stmt::MonadicBind(pat, _ty, expr) => {
                     let val = self.eval(expr, env);
                     match &val {
-                        Value::Constructor(name, args) if name == "Ok" || name == "Some" => {
-                            let inner = args.first().cloned().unwrap_or(Value::Unit);
+                        Value::Constructor(name, args)
+                        | Value::NamespacedConstructor { name, arguments: args, .. }
+                            if (name == "Ok" || name == "Some") && args.len() == 1 => {
+                            let inner = args[0].clone();
                             self.bind_pattern(pat, &inner, env);
                             last = inner;
                         }
-                        Value::Constructor(name, _) if name == "Err" || name == "None" => {
+                        Value::Constructor(name, args)
+                        | Value::NamespacedConstructor { name, arguments: args, .. }
+                            if (name == "Err" && args.len() == 1)
+                                || (name == "None" && args.is_empty()) => {
                             return val; // Early return from enclosing block
                         }
-                        _ => {
-                            // Not a Result/Option — just bind directly
+                        _ if matches!(&expr.kind, ExprKind::App(function, _)
+                            if matches!(&function.kind, ExprKind::Var(name)
+                                if self.runtime_effect_operation_exists(&self.namespace_for_env(env), name))) => {
+                            // Declared effect operations have a separate <-
+                            // contract: bind the value supplied by the handler.
                             self.bind_pattern(pat, &val, env);
                             last = val;
                         }
+                        _ => return self.panic_or_ground_fail(format!(
+                            "`<-` needs a Result or Option, got {val}; use `=` to bind an ordinary value"
+                        )),
                     }
                 }
             }
@@ -23498,7 +23509,8 @@ impl Interpreter {
                 Some(Value::Str(s)) => match s.trim().parse::<i64>() {
                     Ok(n) => Value::Int(n),
                     Err(_) => {
-                        // Silent fallback — use monadic bind (= n <- parse_int(s)) for error handling
+                        // Legacy conversion fallback. Error propagation needs
+                        // a parser that actually returns Result or Option.
                         Value::Int(0)
                     }
                 },
@@ -23509,7 +23521,8 @@ impl Interpreter {
                 Some(Value::Str(s)) => match s.trim().parse::<f64>() {
                     Ok(f) => Value::Float(f),
                     Err(_) => {
-                        // Silent fallback — use monadic bind (= f <- parse_float(s)) for error handling
+                        // Legacy conversion fallback. Error propagation needs
+                        // a parser that actually returns Result or Option.
                         Value::Float(0.0)
                     }
                 },
@@ -29679,6 +29692,9 @@ pub struct TypeChecker {
     type_field_tys: BTreeMap<String, BTreeMap<String, Ty>>,
     /// Rule/function name -> inferred value return type name.
     rule_return_types: BTreeMap<String, String>,
+    /// Annotated result of the enclosing callable, scoped across nested
+    /// functions and cleared for closures with an inferred result.
+    monadic_return_type: Option<Ty>,
     /// Canonical rule result types resolved by exact scope, name, and arity.
     rule_dispatch_return_types: BTreeMap<RuleDispatchKey, String>,
     /// Exact rule identities whose result type is conflicting or unresolved.
@@ -46398,6 +46414,7 @@ impl TypeChecker {
             type_field_types: BTreeMap::new(),
             type_field_tys: BTreeMap::new(),
             rule_return_types: BTreeMap::new(),
+            monadic_return_type: None,
             rule_dispatch_return_types: BTreeMap::new(),
             rule_dispatch_return_issues: BTreeMap::new(),
             rule_dispatch_type_return_types: BTreeMap::new(),
@@ -50284,8 +50301,10 @@ impl TypeChecker {
             ("trim", 1) if argument_type(0).as_deref() == Some("String") => {
                 Some("String".to_string())
             }
-            ("exp" | "ln" | "sqrt" | "to_float", 1) | ("pow", 2) => Some("Float".to_string()),
-            ("round" | "floor" | "string_length", 1) => Some("Int".to_string()),
+            ("exp" | "ln" | "sqrt" | "to_float" | "parse_float", 1) | ("pow", 2) => {
+                Some("Float".to_string())
+            }
+            ("round" | "floor" | "string_length" | "parse_int", 1) => Some("Int".to_string()),
             ("contains" | "map_contains" | "set_contains", 2)
             | ("is_some" | "is_none" | "not", 1) => Some("Bool".to_string()),
             ("map_len" | "set_len", 1) | ("count_by", 2) => Some("Int".to_string()),
@@ -58277,9 +58296,25 @@ impl TypeChecker {
             Stmt::MonadicBind(pat, ty, expr) => {
                 self.check_expr(expr, None);
                 self.obvious_expr_ty(expr);
+                let inner_type = self.check_monadic_operand(expr);
+                if let (Some(annotation), Some(inner)) = (ty.as_ref(), inner_type.as_ref()) {
+                    let expected =
+                        parse_type_annotation(&Self::canonical_explore_ty_name(annotation));
+                    if let (Ok(actual), Ok(expected)) = (parse_type_annotation(inner), expected) {
+                        if !Self::return_types_compatible(&actual, &expected) {
+                            self.error_at_expr(expr, format!(
+                                "monadic binding type mismatch: expected `{expected}`, found `{inner}`"
+                            ));
+                        }
+                    }
+                }
                 self.define_pat_vars(pat);
                 if let (Pat::Var(name), Some(ty)) = (pat, ty.as_ref()) {
                     self.define_var_type(name, ty);
+                } else if let Pat::Var(name) = pat {
+                    if let Some(inner_type) = inner_type {
+                        self.define_inferred_var_type_name(name, &inner_type);
+                    }
                 }
             }
             Stmt::StreamBind(name, expr) => {
@@ -58482,6 +58517,59 @@ impl TypeChecker {
             }
         }
         self.annotation_environment.parameters = annotation_parameters;
+    }
+
+    fn monadic_wrapper_parts(ty: &Ty) -> Option<(&str, &[Ty])> {
+        match ty {
+            Ty::App(constructor, arguments) => match constructor.as_ref() {
+                Ty::Name(name) if name == "Result" || name == "Option" => Some((name, arguments)),
+                _ => None,
+            },
+            Ty::Name(name) if name == "Result" || name == "Option" => Some((name, &[])),
+            _ => None,
+        }
+    }
+
+    fn check_monadic_operand(&mut self, expr: &Expr) -> Option<String> {
+        // Effect operations bind the handler's value directly. This is a
+        // distinct documented use of <-, not Result/Option propagation.
+        if matches!(&expr.kind, ExprKind::App(function, _)
+            if matches!(&function.kind, ExprKind::Var(name)
+                if self.effect_ops.values().any(|operations| operations.contains_key(name))))
+        {
+            return None;
+        }
+        let inferred = self.infer_expr_type_name(expr)?;
+        let ty = parse_type_annotation(&inferred).ok()?;
+        let ty = parse_type_annotation(&Self::canonical_explore_ty_name(&ty)).ok()?;
+        let Some((wrapper, arguments)) = Self::monadic_wrapper_parts(&ty) else {
+            if !matches!(ty, Ty::Hole | Ty::Var(_)) {
+                self.error_at_expr(expr, format!(
+                    "`<-` needs a Result or Option, found `{inferred}`; use `=` to bind an ordinary value"
+                ));
+            }
+            return None;
+        };
+        if let Some(expected) = self.monadic_return_type.as_ref() {
+            let expected =
+                parse_type_annotation(&Self::canonical_explore_ty_name(expected)).ok()?;
+            let compatible =
+                Self::monadic_wrapper_parts(&expected).is_some_and(|(parent, args)| {
+                    parent == wrapper
+                        && match (arguments.get(1), args.get(1)) {
+                            (Some(actual), Some(expected)) => {
+                                Self::return_types_compatible(actual, expected)
+                            }
+                            _ => true,
+                        }
+                });
+            if !compatible {
+                self.error_at_expr(expr, format!(
+                    "`<-` cannot propagate `{inferred}` from a function returning `{expected}`; use a compatible Result or Option return type"
+                ));
+            }
+        }
+        arguments.first().map(Self::canonical_explore_ty_name)
     }
 
     pub fn check_expr(&mut self, expr: &Expr, _in_fn: Option<&str>) {
@@ -58966,7 +59054,9 @@ impl TypeChecker {
                 for p in params {
                     self.define_var(&p.name);
                 }
+                let previous_return = self.monadic_return_type.take();
                 self.check_expr(body, _in_fn);
+                self.monadic_return_type = previous_return;
                 self.pop_scope();
             }
             ExprKind::Field(base, field) => {

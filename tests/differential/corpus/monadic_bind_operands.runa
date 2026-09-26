@@ -1,0 +1,20 @@
+> safe_divide(a: Int, b: Int) -> Result(Int, String) {
+    if b == 0 { Err("division by zero") } else { Ok(a / b) }
+}
+> compute(a: Int, b: Int) -> Result(Int, String) {
+    = quotient <- safe_divide(a, b)
+    Ok(quotient * 2)
+}
+> increment(value: Option(Int)) -> Option(Int) {
+    = inner <- value
+    Some(inner + 1)
+}
+> named_result(value: Result(Int, String)) -> Result(Int, String) {
+    = inner <- value
+    Ok(inner)
+}
+@ print(show(compute(42, 2)))
+@ print(show(compute(42, 0)))
+@ print(show(increment(Some(7))))
+@ print(show(increment(None)))
+@ print(show(named_result(Ok(7))))

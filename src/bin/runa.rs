@@ -45051,14 +45051,9 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
             }
             Stmt::MonadicBind(pat, ty, value) => {
                 let pat_str = self.emit_pattern_binding(pat);
-                let val_str = self.emit_expr(value);
+                let val_str = self.emit_monadic_bind_value(value);
                 self.remember_monadic_binding_type(pat, ty.as_ref(), value);
-                let suffix = if self.is_effect_op_call(value) {
-                    ""
-                } else {
-                    "?"
-                };
-                format!("{}let {} = {}{};\n", self.ind(), pat_str, val_str, suffix)
+                format!("{}let {} = {};\n", self.ind(), pat_str, val_str)
             }
 
             Stmt::StreamSub(expr, arms) => {
@@ -53290,17 +53285,9 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
                         }
                         Stmt::MonadicBind(pat, ty, value) => {
                             let pat_str = self.emit_pattern_binding(pat);
-                            let val_str = self.emit_expr(value);
+                            let val_str = self.emit_monadic_bind_value(value);
                             self.remember_monadic_binding_type(pat, ty.as_ref(), value);
-                            let suffix = if self.is_effect_op_call(value) {
-                                ""
-                            } else {
-                                "?"
-                            };
-                            out.push_str(&format!(
-                                "{}let {} = {}{};\n",
-                                ind, pat_str, val_str, suffix
-                            ));
+                            out.push_str(&format!("{}let {} = {};\n", ind, pat_str, val_str));
                         }
                         Stmt::Expr(expr) if is_last => {
                             // Last expression: recurse into TCE
@@ -54133,6 +54120,19 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
             }
             Pat::Var(name) => format!("{}Msg::{}", actor_name, sanitize_name(name)),
             _ => format!("_ /* unhandled pattern */"),
+        }
+    }
+
+    fn emit_monadic_bind_value(&mut self, value: &Expr) -> String {
+        let emitted = self.emit_expr(value);
+        if self.is_effect_op_call(value) {
+            emitted
+        } else if is_borrow_param_var(value, &self.current_borrow_params) {
+            // Rust propagation consumes the wrapper, while a borrowed
+            // Futuruna parameter must remain available to its caller.
+            format!("({emitted}).clone()?")
+        } else {
+            format!("({emitted})?")
         }
     }
 
