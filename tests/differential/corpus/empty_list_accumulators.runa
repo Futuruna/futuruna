@@ -1,0 +1,52 @@
+# Visitor(name: String)
+
+> greet(times: Int) -> String {
+    = result = []
+    for i in range(0, times) {
+        = result = push(result, "hi")
+    }
+    join(result, " ")
+}
+> counts(times: Int) -> List(Int) {
+    = result = []
+    for i in range(0, times) {
+        = result = push(result, i)
+    }
+    result
+}
+> visitors() -> List(Visitor) {
+    = result = []
+    for name in ["Alice", "Bob"] {
+        = result = push(result, Visitor(name))
+    }
+    result
+}
+@ print(greet(3))
+@ print("zero=" + greet(0))
+@ print(show(counts(3)))
+for person in visitors() {
+    @ print(person.name)
+}
+
+= result = []
+for i in range(0, 2) {
+    = result = push(result, "global")
+}
+@ print(join(result, ","))
+
+= unchanged = []
+@ print(show(unchanged))
+
+> independently_shadowed() -> String {
+    = result = []
+    for i in range(0, 2) {
+        = result = push(result, i)
+    }
+    = first = show(result)
+    = result = []
+    for i in range(0, 1) {
+        = result = push(result, "second")
+    }
+    first + ":" + join(result, ",")
+}
+@ print(independently_shadowed())

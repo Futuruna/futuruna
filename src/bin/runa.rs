@@ -25955,6 +25955,8 @@ struct RustCodegen {
     ref_match_bindings: BTreeSet<String>,
     /// Borrowed params of current function being emitted — already &T, don't double-borrow
     current_borrow_params: BTreeSet<String>,
+    /// Explicit inout parameters retain the existing native mutation ABI.
+    current_inout_params: BTreeSet<String>,
     /// Functions known to return String (for string concat format! emission)
     string_returning_fns: BTreeSet<String>,
     /// Temporary flag: emit FnOnce instead of FnMut for arrow types
@@ -26031,6 +26033,9 @@ struct RustCodegen {
     empty_list_bindings: BTreeSet<String>,
     /// Contextual Rust types for bare empty-list bindings, e.g. xs -> Vec<CouplingPair>.
     empty_list_var_types: BTreeMap<String, String>,
+    /// Resolved empty-list literals in the block currently being emitted.
+    /// Source positions keep independent bindings with the same name separate.
+    inferred_empty_list_types: BTreeMap<(usize, usize), String>,
     /// Sanitized Rust module path currently being emitted.
     current_module_path: Vec<String>,
 }
@@ -27811,6 +27816,21 @@ impl<'a> LoweringCtx<'a> {
                             ty: accumulator_ty,
                         };
                     }
+                    if fn_name == "push"
+                        && fir_args.len() == 2
+                        && !self.types.user_functions.contains(fn_name)
+                        && !matches!(self.type_env.get(fn_name), Some(FirTy::Arrow(_, _)))
+                    {
+                        let pushed_ty = FirTy::List(Box::new(fir_args[1].ty.clone()));
+                        if let Some(inference) = self.inference.as_mut() {
+                            let _ = inference.unify(&fir_args[0].ty, &pushed_ty);
+                        }
+                        return FirExpr {
+                            kind: FirExprKind::App(Box::new(fir_func), fir_args),
+                            span: expr.span,
+                            ty: pushed_ty,
+                        };
+                    }
                     if fn_name == "map" && fir_args.len() >= 2 {
                         if let FirTy::Arrow(_, result_ty) = &fir_args[1].ty {
                             return FirExpr {
@@ -28304,10 +28324,12 @@ impl<'a> LoweringCtx<'a> {
             }
             ExprKind::List(elems) => {
                 let fir_elems: Vec<FirExpr> = elems.iter().map(|e| self.lower_expr(e)).collect();
-                let elem_ty = fir_elems
-                    .first()
-                    .map(|e| e.ty.clone())
-                    .unwrap_or(FirTy::Unknown);
+                let elem_ty = fir_elems.first().map(|e| e.ty.clone()).unwrap_or_else(|| {
+                    self.inference
+                        .as_mut()
+                        .map(TypeInference::fresh)
+                        .unwrap_or(FirTy::Unknown)
+                });
                 FirExpr {
                     kind: FirExprKind::List(fir_elems),
                     span: expr.span,
@@ -30843,6 +30865,7 @@ impl RustCodegen {
             aliased_vars: BTreeSet::new(),
             ref_match_bindings: BTreeSet::new(),
             current_borrow_params: BTreeSet::new(),
+            current_inout_params: BTreeSet::new(),
             string_returning_fns: BTreeSet::new(),
             fn_once_mode: false,
             in_self_method: false,
@@ -30878,6 +30901,7 @@ impl RustCodegen {
             map_var_value_types: BTreeMap::new(),
             empty_list_bindings: BTreeSet::new(),
             empty_list_var_types: BTreeMap::new(),
+            inferred_empty_list_types: BTreeMap::new(),
             current_module_path: Vec::new(),
         }
     }
@@ -35762,6 +35786,8 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
             self.binary_global_value_refs_in_scope = false;
 
             let mut emit_main_stmts = |cg: &mut Self| {
+                let inferred = cg.infer_empty_list_binding_types(main_stmts.iter().copied(), None);
+                let previous = std::mem::replace(&mut cg.inferred_empty_list_types, inferred);
                 if cg.uses_binary_global_env() {
                     out.push_str(&format!(
                         "{}let mut __fut_globals = __FutGlobals::default();\n",
@@ -35833,6 +35859,7 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
                         }
                     }
                 }
+                cg.inferred_empty_list_types = previous;
             };
             if self.has_async {
                 self.with_async_context(&mut emit_main_stmts);
@@ -43776,6 +43803,7 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
                 let prev_copy = std::mem::take(&mut self.copy_vars);
                 let prev_ref_match = std::mem::take(&mut self.ref_match_bindings);
                 let prev_borrow_params = std::mem::take(&mut self.current_borrow_params);
+                let prev_inout_params = std::mem::take(&mut self.current_inout_params);
                 let prev_mutable = std::mem::take(&mut self.mutable_vars);
                 let prev_aliased = std::mem::take(&mut self.aliased_vars);
                 let prev_local_bindings = std::mem::take(&mut self.local_bindings);
@@ -43801,6 +43829,7 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
                 for p in params {
                     if p.inout {
                         self.mutable_vars.insert(p.name.clone());
+                        self.current_inout_params.insert(p.name.clone());
                     }
                 }
                 // Track Copy-type parameters and register all param types
@@ -43949,6 +43978,7 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
                 self.copy_vars = prev_copy;
                 self.ref_match_bindings = prev_ref_match;
                 self.current_borrow_params = prev_borrow_params;
+                self.current_inout_params = prev_inout_params;
                 self.mutable_vars = prev_mutable;
                 self.aliased_vars = prev_aliased;
                 self.local_bindings = prev_local_bindings;
@@ -46657,10 +46687,12 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
         debug_assert_eq!(names.len(), tys.len());
         let prev_var_types = self.var_types.clone();
         let prev_var_fir_types = self.var_fir_types.clone();
+        let prev_inout_params = self.current_inout_params.clone();
 
         for name in names {
             self.var_types.remove(name);
             self.var_fir_types.remove(name);
+            self.current_inout_params.remove(name);
         }
         for (name, ty) in names.iter().zip(tys.iter()) {
             if !matches!(ty, FirTy::Unknown | FirTy::Var(_)) {
@@ -46672,6 +46704,7 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
 
         self.var_types = prev_var_types;
         self.var_fir_types = prev_var_fir_types;
+        self.current_inout_params = prev_inout_params;
         out
     }
 
@@ -47266,7 +47299,10 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
         let Pat::Var(name) = pat else {
             return None;
         };
-        self.empty_list_var_types.get(name).cloned()
+        self.inferred_empty_list_types
+            .get(&(value.span.start, value.span.end))
+            .or_else(|| self.empty_list_var_types.get(name))
+            .cloned()
     }
 
     fn remember_monadic_binding_type(&mut self, pat: &Pat, ty: Option<&Ty>, value: &Expr) {
@@ -50590,17 +50626,21 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
                         }
                     }
                     // Custom builtins that need runtime state beyond templates
-                    if name == "push" && args_str.len() == 2 {
-                        let is_mutable_target = if let ExprKind::Var(vn) = &args[0].kind {
-                            self.mutable_vars.contains(vn.as_str())
-                        } else {
-                            false
-                        };
-                        if is_mutable_target {
-                            return format!("{}.push({})", args_str[0], args_str[1]);
+                    if name == "push"
+                        && args_str.len() == 2
+                        && !self.builtin_shadowed_by_callable(name)
+                    {
+                        if let ExprKind::Var(target) = &args[0].kind {
+                            if self.current_inout_params.contains(target) {
+                                return format!("{}.push({})", sanitize_name(target), args_str[1]);
+                            }
                         }
+                        // Ordinary push returns a new list, including
+                        // accumulator assignments. Evaluate both arguments
+                        // before introducing any internal binding names, and
+                        // retain values captured by repeated loop iterations.
                         return format!(
-                            "{{ let mut v = {}; v.push({}); v }}",
+                            "match (({}).clone(), ({}).clone()) {{ (mut __values, __value) => {{ __values.push(__value); __values }} }}",
                             args_str[0], args_str[1]
                         );
                     }
@@ -52986,11 +53026,91 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
         !self.current_borrow_params.contains(name) && self.if_branch_var_needs_clone(name)
     }
 
+    fn infer_empty_list_binding_types<'a>(
+        &self,
+        stmts: impl IntoIterator<Item = &'a Stmt>,
+        expected_ty: Option<&FirTy>,
+    ) -> BTreeMap<(usize, usize), String> {
+        let stmts: Vec<_> = stmts.into_iter().collect();
+        let sites = stmts.iter().filter_map(|stmt| match stmt {
+            Stmt::Bind(Pat::Var(_), None, value)
+                if matches!(&value.kind, ExprKind::List(items) if items.is_empty())
+                    && !value.span.is_dummy() =>
+            {
+                Some((value.span.start, value.span.end))
+            }
+            _ => None,
+        });
+        let mut candidates = BTreeSet::new();
+        let mut ambiguous = BTreeSet::new();
+        for site in sites {
+            if !candidates.insert(site) {
+                ambiguous.insert(site);
+            }
+        }
+        // Flattened imports can reuse source offsets. A nonunique location
+        // must retain the existing fallback, never another binding's hint.
+        candidates.retain(|site| !ambiguous.contains(site));
+        if candidates.is_empty() {
+            return BTreeMap::new();
+        }
+        // This pass resolves types without emitting ownership decisions.
+        let ownership = OwnershipAnalysis {
+            var_uses: BTreeMap::new(),
+            consuming_uses: BTreeMap::new(),
+        };
+        let mut context = LoweringCtx {
+            type_env: self.current_type_env(),
+            inference: Some(TypeInference::new()),
+            fn_schemes: BTreeMap::new(),
+            types: &self.types,
+            ownership: &ownership,
+            copy_vars: &self.copy_vars,
+            ref_match_bindings: &self.ref_match_bindings,
+        };
+        let mut bindings = Vec::new();
+        for (index, stmt) in stmts.iter().enumerate() {
+            // Declarations have their own emission/inference scope. Their
+            // signatures are already available through the type registry.
+            if matches!(stmt, Stmt::Defn(_) | Stmt::TypeDecl(_) | Stmt::Rule(_)) {
+                continue;
+            }
+            let lowered = context.lower_stmt(stmt);
+            if let FirStmt::Bind(_, _, value) = &lowered {
+                let site = (value.span.start, value.span.end);
+                if candidates.contains(&site) {
+                    bindings.push((site, value.ty.clone()));
+                }
+            }
+            if index + 1 == stmts.len() {
+                if let (Some(expected), FirStmt::Expr(value)) = (expected_ty, &lowered) {
+                    let _ = context
+                        .inference
+                        .as_mut()
+                        .unwrap()
+                        .unify(&value.ty, expected);
+                }
+            }
+        }
+        let inference = context.inference.as_ref().unwrap();
+        bindings
+            .into_iter()
+            .filter_map(|(site, ty)| {
+                let resolved = inference.resolve(&ty);
+                Self::fir_ty_is_fully_resolved(&resolved)
+                    .then(|| Self::fir_type_to_rust(&resolved).map(|rust_ty| (site, rust_ty)))
+                    .flatten()
+            })
+            .collect()
+    }
+
     fn emit_block_body_lines_with_expected_ty(
         &mut self,
         stmts: &[Stmt],
         expected_ty: Option<&FirTy>,
     ) -> String {
+        let inferred = self.infer_empty_list_binding_types(stmts, expected_ty);
+        let previous = std::mem::replace(&mut self.inferred_empty_list_types, inferred);
         let mut out = String::new();
         for (i, stmt) in stmts.iter().enumerate() {
             let is_last = i == stmts.len() - 1;
@@ -53008,6 +53128,7 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
                 _ => out.push_str(&self.emit_stmt(stmt)),
             }
         }
+        self.inferred_empty_list_types = previous;
         out
     }
 

@@ -1,0 +1,26 @@
+> greetings(times: Int) -> List(String) {
+    = result: List(String) = []
+    for i in range(0, times) {
+        = result = push(result, "hi")
+    }
+    result
+}
+@ print(join(greetings(3), " "))
+@ print(show(length(greetings(0))))
+
+= v = 9
+@ print(show(push([1], v)))
+= original = [1]
+= appended = push(original, 2)
+@ print(show(original))
+@ print(show(appended))
+
+> push_seed() -> List(Int) {
+    @ print("left")
+    [3]
+}
+> push_item() -> Int {
+    @ print("right")
+    4
+}
+@ print(show(push(push_seed(), push_item())))
