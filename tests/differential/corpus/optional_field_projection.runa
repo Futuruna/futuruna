@@ -1,0 +1,23 @@
+# Amount(value: Int)
+# Holder(amount: Option(Amount))
+# Parcel(a) = Parcel(item: a)
+
+> amount_or_zero(value: Option(Amount)) -> Int {
+    match value { | Some(amount) -> amount.value | None -> 0 }
+}
+> nested(parcel: Parcel(Amount)) -> Int { parcel.item.value }
+
+= present = Holder(amount = Some(Amount(value = 7)))
+= absent = Holder(amount = None)
+= valid = |value: Option(Amount)| match value { | Some(amount) -> amount.value == 7 | None -> False }
+@ print(show(amount_or_zero(present.amount)))
+@ print(show(amount_or_zero(absent.amount)))
+@ print(show(present.amount?.value ?: -1))
+@ print(show(absent.amount?.value ?: -1))
+@ print(show(nested(Parcel(item = Amount(value = 9)))))
+@ print(show(valid(present.amount)))
+@ print(show(valid(absent.amount)))
+= value = Some(Amount(value = 7))
+@ print(show(map([Amount(value = 9)], |value| value.value)))
+@ print(show(False && { assert(False); True }))
+@ print(show(True || { assert(False); False }))

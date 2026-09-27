@@ -205,6 +205,10 @@ A nonexistent field is an error. Known receiver types are checked before
 execution; an untyped receiver is checked when the field is accessed. A real
 field whose value is `()` remains a valid field.
 
+An `Option(Record)` is not the record itself. Match `Some(record)` and `None`,
+or use safe access (`optional?.field`), to read a field of the optional payload.
+Generic wrappers retain their type arguments when checking nested fields.
+
 ### Function types
 ```runa
 Int -> Bool              -- function from Int to Bool
@@ -235,6 +239,11 @@ Lowercase single letters are type variables: `a`, `b`, `c`, etc. They become upp
 | `&&` | logical AND |
 | `\|\|` | logical OR |
 | `not(x)` | logical NOT (function) |
+
+Evaluated operands of `&&` and `||`, and the condition of `if`, must produce
+`Bool`. A non-Boolean value is an error; it does not select a branch or allow
+evaluation to continue. `False && ...` and `True || ...` skip the right operand.
+Typed calculations isolate a runtime failure to the affected case.
 
 ### Special operators
 | Op | Meaning | Example |

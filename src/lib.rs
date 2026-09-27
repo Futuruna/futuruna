@@ -21497,6 +21497,24 @@ impl Interpreter {
         self.apply(function_value, argument_values, env)
     }
 
+    fn require_boolean_condition(
+        &mut self,
+        value: Value,
+        context: &str,
+        trace_error: CheckedInterpreterMechanismTraceError,
+    ) -> Result<bool, Value> {
+        match value {
+            Value::Bool(value) => Ok(value),
+            other => {
+                if let Some(trace) = self.checked_mechanism_trace.as_mut() {
+                    trace.fail(trace_error);
+                    trace.bubble_dependency_scope();
+                }
+                Err(self.panic_or_ground_fail(format!("{context} must return Bool, got {other}")))
+            }
+        }
+    }
+
     fn eval_checked_short_circuit(
         &mut self,
         expression: &Expr,
@@ -21507,30 +21525,35 @@ impl Interpreter {
     ) -> Value {
         self.checked_mechanism_begin_dependency_scope();
         let left_value = self.eval(left, env);
+        let left_value = match self.require_boolean_condition(
+            left_value,
+            "left operand of && or ||",
+            CheckedInterpreterMechanismTraceError::NonBooleanShortCircuit,
+        ) {
+            Ok(value) => value,
+            Err(failure) => return failure,
+        };
         let (result, outcome) = match (operator, left_value) {
-            ("&&", Value::Bool(false)) => (
+            ("&&", false) => (
                 Value::Bool(false),
                 CheckedInterpreterShortCircuitOutcome::SkippedRight { result: false },
             ),
-            ("||", Value::Bool(true)) => (
+            ("||", true) => (
                 Value::Bool(true),
                 CheckedInterpreterShortCircuitOutcome::SkippedRight { result: true },
             ),
             ("&&" | "||", _) => {
                 let result = self.eval(right, env);
-                let boolean = match &result {
-                    Value::Bool(value) => *value,
-                    _ => {
-                        if let Some(trace) = self.checked_mechanism_trace.as_mut() {
-                            trace.fail(
-                                CheckedInterpreterMechanismTraceError::NonBooleanShortCircuit,
-                            );
-                        }
-                        false
-                    }
+                let boolean = match self.require_boolean_condition(
+                    result,
+                    "right operand of && or ||",
+                    CheckedInterpreterMechanismTraceError::NonBooleanShortCircuit,
+                ) {
+                    Ok(value) => value,
+                    Err(failure) => return failure,
                 };
                 (
-                    result,
+                    Value::Bool(boolean),
                     CheckedInterpreterShortCircuitOutcome::EvaluatedRight { result: boolean },
                 )
             }
@@ -21582,19 +21605,24 @@ impl Interpreter {
         env: &Env,
     ) -> Value {
         self.checked_mechanism_begin_dependency_scope();
-        let (result, outcome) = match self.eval(condition, env) {
-            Value::Bool(true) => (
+        let condition = self.eval(condition, env);
+        let condition = match self.require_boolean_condition(
+            condition,
+            "if condition",
+            CheckedInterpreterMechanismTraceError::NonBooleanIfCondition,
+        ) {
+            Ok(value) => value,
+            Err(failure) => return failure,
+        };
+        let (result, outcome) = match condition {
+            true => (
                 self.eval(then_expression, env),
                 CheckedInterpreterIfDecisionOutcome::Then,
             ),
-            Value::Bool(false) => (
+            false => (
                 self.eval(else_expression, env),
                 CheckedInterpreterIfDecisionOutcome::Else,
             ),
-            other => {
-                return self
-                    .panic_or_ground_fail(format!("if condition must return Bool, got {other}"));
-            }
         };
         self.checked_mechanism_record_expression_event(
             CheckedInterpreterMechanismExpressionKind::IfDecision,
@@ -33815,6 +33843,7 @@ pub(crate) enum CheckedInterpreterMechanismTraceError {
         limit: usize,
     },
     TraceStackMismatch,
+    NonBooleanIfCondition,
 }
 
 impl fmt::Display for CheckedInterpreterMechanismTraceError {
@@ -33928,6 +33957,9 @@ impl fmt::Display for CheckedInterpreterMechanismTraceError {
             ),
             Self::NonBooleanShortCircuit => formatter.write_str(
                 "runtime mechanism short-circuit expression produced a non-Boolean result",
+            ),
+            Self::NonBooleanIfCondition => formatter.write_str(
+                "runtime mechanism if expression received a non-Boolean condition",
             ),
             Self::TraceCapacity {
                 resource,
@@ -47143,7 +47175,8 @@ impl TypeChecker {
     fn var_type_name(&self, name: &str) -> Option<&str> {
         for scope in self.var_types.iter().rev() {
             if let Some(type_name) = scope.get(name) {
-                return Some(type_name);
+                return (type_name != CHECKED_UNTYPED_SHADOW_TYPE_TOMBSTONE)
+                    .then_some(type_name.as_str());
             }
         }
         None
@@ -49771,15 +49804,17 @@ impl TypeChecker {
     }
 
     fn field_type_name(&self, type_name: &str, field: &str) -> Option<String> {
+        let owner = Self::canonical_nominal_owner(type_name)?;
         self.type_field_tys
-            .get(type_name)
+            .get(&owner)
             .and_then(|fields| fields.get(field))
-            .map(Self::canonical_explore_ty_name)
+            .map(|ty| self.canonical_instantiate_nominal_type(type_name, ty))
             .or_else(|| {
                 self.type_field_types
-                    .get(type_name)
+                    .get(&owner)
                     .and_then(|fields| fields.get(field))
-                    .cloned()
+                    .and_then(|ty| parse_type_annotation(ty).ok())
+                    .map(|ty| self.canonical_instantiate_nominal_type(type_name, &ty))
             })
     }
 
@@ -59022,6 +59057,9 @@ impl TypeChecker {
                 self.push_scope();
                 for p in params {
                     self.define_var(&p.name);
+                    // An untyped local must not borrow an outer binding's
+                    // type just because their names happen to coincide.
+                    self.define_var_type_name(&p.name, CHECKED_UNTYPED_SHADOW_TYPE_TOMBSTONE);
                     if let Some(ty) = &p.ty {
                         self.define_var_type(&p.name, ty);
                     }
@@ -69233,6 +69271,55 @@ starters first from mechanisms paths for node activation "{digest}" using values
     }
 
     #[test]
+    fn optional_field_projection_rejects_wrapped_and_generic_receivers() {
+        let declarations = "# Amount(value: Int)\n# Holder(amount: Option(Amount))\n# Parcel(a) = Parcel(item: a)\n= holder = Holder(amount = Some(Amount(value = 7)))\n";
+        for body in [
+            "= invalid = holder.amount.value == 7 && True",
+            "= invalid = Some(Amount(value = 7)).value",
+            "> invalid(value: Option(Amount)) -> Int { value.value }",
+            "> invalid(value: Amount?) -> Int { value.value }",
+            "= invalid = |value: Option(Amount)| value.value == 7 && True",
+            "> wrap() -> Option(Amount) { Some(Amount(value = 7)) }\n= invalid = wrap().value",
+            "> wrap() -> Amount? { Some(Amount(value = 7)) }\n= invalid = wrap().value",
+            "| wrap() -> Some(Amount(value = 7))\n= invalid = wrap().value",
+            "> invalid(parcel: Parcel(Option(Amount))) -> Int { parcel.item.value }",
+        ] {
+            let source = format!("{declarations}{body}");
+            let diagnostics = check_source_for_diagnostics(&source);
+            assert!(
+                diagnostics.iter().any(|diag| {
+                    (diag.message.contains("Option(Amount)") || diag.message.contains("Amount?"))
+                        && diag.message.contains("has no field `value`")
+                        && diag.message.contains("match Some/None")
+                }),
+                "{body}: {diagnostics:?}"
+            );
+        }
+        let diagnostics = check_source_for_diagnostics(&format!(
+            "{declarations}> invalid(parcel: Parcel(Amount)) -> Int {{ parcel.missing }}"
+        ));
+        assert!(diagnostics
+            .iter()
+            .any(|diag| diag.message.contains("has no field `missing`")));
+    }
+
+    #[test]
+    fn optional_field_projection_preserves_explicit_payload_access() {
+        let source = include_str!("../tests/differential/corpus/optional_field_projection.runa");
+        let diagnostics = check_source_for_diagnostics(source);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    }
+
+    #[test]
+    fn optional_field_projection_does_not_leak_outer_types_into_lambdas() {
+        for parameter in ["value", "value: Amount"] {
+            let source = format!("# Amount(value: Int)\n= value = Some(Amount(value = 7))\n= extracted = map([Amount(value = 9)], |{parameter}| value.value)\n");
+            let diagnostics = check_source_for_diagnostics(&source);
+            assert!(diagnostics.is_empty(), "{parameter}: {diagnostics:?}");
+        }
+    }
+
+    #[test]
     fn typechecker_resolves_local_struct_constructors_after_import() {
         let temp_dir = std::env::temp_dir().join(format!(
             "futuruna-typechecker-import-{}",
@@ -70481,6 +70568,72 @@ starters first from mechanisms paths for node activation "{digest}" using values
                 }
                 assert!(interpreter.output.is_empty(), "{condition}");
             }
+        }
+    }
+
+    #[test]
+    fn boolean_conditions_reject_non_booleans_without_executing_following_effects() {
+        for expression in [
+            "() && { @ print(\"unexpected\"); True }",
+            "() || { @ print(\"unexpected\"); True }",
+            "True && ()",
+            "False || ()",
+            "(True && ()) && { @ print(\"unexpected\"); True }",
+            "if () { @ print(\"unexpected\"); True } else { @ print(\"unexpected\"); False }",
+            "if 1 { True } else { False }",
+            "Some(True) && True",
+        ] {
+            let expr = parse_expr_from(&format!("= result = {expression}"));
+            let mut interpreter = Interpreter::new();
+            interpreter.suppress_output = true;
+            let env = interpreter.default_env();
+            let result = interpreter.with_calculation_runtime(|runtime| runtime.eval(&expr, &env));
+            assert!(
+                matches!(result, Err(CalculationRuntimeFailure::InvalidValue(ref message))
+                if message.contains("must return Bool")),
+                "{expression}: {result:?}"
+            );
+            assert!(
+                interpreter.output.is_empty(),
+                "{expression}: {:?}",
+                interpreter.output
+            );
+
+            interpreter.ground_collection_limit = Some(100);
+            assert!(matches!(interpreter.eval(&expr, &env), Value::Unit));
+            assert!(interpreter.ground_error.borrow().is_some(), "{expression}");
+            assert!(interpreter.output.is_empty(), "{expression}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "left operand of && or || must return Bool")]
+    fn boolean_conditions_fail_in_ordinary_interpretation_too() {
+        let expression = parse_expr_from("= invalid = () && True");
+        let mut interpreter = Interpreter::new();
+        let env = interpreter.default_env();
+        interpreter.eval(&expression, &env);
+    }
+
+    #[test]
+    fn boolean_conditions_preserve_valid_short_circuiting() {
+        for (source, expected) in [
+            ("False && { assert(False); True }", false),
+            ("True || { assert(False); False }", true),
+            ("True && True", true),
+            ("False || False", false),
+            ("if True { True } else { assert(False); False }", true),
+            ("if False { assert(False); True } else { False }", false),
+        ] {
+            let expression = parse_expr_from(&format!("= result = {source}"));
+            let mut interpreter = Interpreter::new();
+            let env = interpreter.default_env();
+            let result =
+                interpreter.with_calculation_runtime(|runtime| runtime.eval(&expression, &env));
+            assert!(
+                matches!(result, Ok(Value::Bool(value)) if value == expected),
+                "{source}: {result:?}"
+            );
         }
     }
 

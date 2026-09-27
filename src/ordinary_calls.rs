@@ -264,6 +264,7 @@ impl TypeChecker {
             } else if matches!(
                 owner,
                 "Int" | "Float" | "Bool" | "String" | "Char" | "Unit" | "List" | "Map" | "Set"
+                    | "Option" | "Result"
             ) {
                 Some(false)
             } else {
@@ -283,9 +284,14 @@ impl TypeChecker {
         if tuple_size.is_none() && self.ordinary_bound_method_available(field) {
             return;
         }
+        let help = if owner.as_deref() == Some("Option") {
+            format!("; match Some/None or use `?.{field}` to access the optional payload")
+        } else {
+            String::new()
+        };
         self.error_at_expr(
             expression,
-            format!("type `{type_name}` has no field `{field}` or method with that name"),
+            format!("type `{type_name}` has no field `{field}` or method with that name{help}"),
         );
     }
 

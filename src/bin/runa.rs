@@ -62425,6 +62425,14 @@ assert_with_message(true, message())
     }
 
     #[test]
+    fn compiled_optional_field_projection_preserves_payload_access_and_short_circuiting() {
+        let source = include_str!("../../tests/differential/corpus/optional_field_projection.runa");
+        let expected = "7\n0\n7\n-1\n9\ntrue\nfalse\n[9]\nfalse\ntrue";
+        assert_eq!(interpret_test_source(source, None).trim(), expected);
+        assert_eq!(compile_and_run_test_program(source).trim(), expected);
+    }
+
+    #[test]
     fn compiled_distinct_preserves_structural_values_and_order() {
         let source =
             include_str!("../../tests/differential/corpus/distinct_structural_values.runa");

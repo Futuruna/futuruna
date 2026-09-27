@@ -1,0 +1,5 @@
+-- expect-command: interp
+-- expect-status: fail
+-- expect-stderr: if condition must return Bool
+-- expect-stdout-not: unexpected
+@ print(show(if () { @ print("unexpected"); True } else { False }))

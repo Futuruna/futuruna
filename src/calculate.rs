@@ -4742,6 +4742,67 @@ mod calculation_execution_tests {
     }
 
     #[test]
+    fn calculation_boolean_conditions_fail_per_case_without_masking_errors() {
+        for expression in [
+            "() && True",
+            "True && ()",
+            "() || False",
+            "False || ()",
+            "if () { True } else { False }",
+        ] {
+            let source = format!("# Input(invalid: Bool)\n@ calculate\n> calculate(input: Input) -> Bool {{ if input.invalid {{ {expression} }} else {{ True }} }}\n");
+            let (statements, contract, envelope) = runtime_failure_fixture(
+                &source,
+                vec![
+                    serde_json::json!({"invalid":false}),
+                    serde_json::json!({"invalid":true}),
+                    serde_json::json!({"invalid":false}),
+                    serde_json::json!({"invalid":true}),
+                ],
+            );
+            let serial = invoke_calculation_cases_with_jobs(
+                &contract,
+                &statements,
+                None,
+                &envelope,
+                Some(1),
+            );
+            let parallel = invoke_calculation_cases_with_jobs(
+                &contract,
+                &statements,
+                None,
+                &envelope,
+                Some(2),
+            );
+            assert_eq!(serial, parallel, "{expression}");
+            assert_eq!(
+                serial
+                    .results
+                    .iter()
+                    .map(|case| case.case_id.as_str())
+                    .collect::<Vec<_>>(),
+                ["case-0", "case-2"]
+            );
+            assert!(serial.results.iter().all(|case| case.result == true));
+            assert_eq!(
+                serial
+                    .diagnostics
+                    .iter()
+                    .map(|case| case.case_id.as_str())
+                    .collect::<Vec<_>>(),
+                ["case-1", "case-3"]
+            );
+            assert!(
+                serial
+                    .diagnostics
+                    .iter()
+                    .all(|case| case.message.contains("must return Bool")),
+                "{expression}: {serial:?}"
+            );
+        }
+    }
+
+    #[test]
     fn calculation_partial_value_misses_are_not_empty_successes() {
         let source = "# Input(year: Int)\n| parameter(year: Int) -> \"known\" under year == 2026\n@ calculate\n> calculate(input: Input) -> String { parameter(input.year) }\n";
         let (statements, contract, envelope) = runtime_failure_fixture(

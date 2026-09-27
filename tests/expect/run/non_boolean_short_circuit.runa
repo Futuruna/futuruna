@@ -1,0 +1,5 @@
+-- expect-command: interp
+-- expect-status: fail
+-- expect-stderr: left operand of && or || must return Bool
+-- expect-stdout-not: unexpected
+@ print(show(() && { @ print("unexpected"); True }))

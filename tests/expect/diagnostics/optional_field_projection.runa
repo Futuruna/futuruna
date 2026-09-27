@@ -1,0 +1,9 @@
+-- expect-command: interp
+-- expect-status: fail
+-- expect-stderr: type `Option(Amount)` has no field `value`
+-- expect-stderr: match Some/None
+-- expect-stdout-not: true
+# Amount(value: Int)
+# Holder(amount: Option(Amount))
+= holder = Holder(amount = Some(Amount(value = 7)))
+@ print(show(holder.amount.value == 7 && True))

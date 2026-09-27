@@ -1,0 +1,8 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: type `Option(ImportedLedgerEntry)` has no field `amount`
+-- expect-stderr: match Some/None
+@ import ./imported_generic_rule_param_lib
+# Report(entry: Option(ImportedLedgerEntry))
+= report = Report(entry = Some(ImportedLedgerEntry(amount = 17)))
+@ print(show(report.entry.amount == 17 && True))
