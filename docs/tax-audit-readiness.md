@@ -158,8 +158,8 @@ general certificates for personal returns.
 Regression tests retain expected behavior and counterexamples. Follow
 [CONTRIBUTING.md](../CONTRIBUTING.md) for proportional gates; a skipped test is
 not a pass, and a past compiler gate does not certify a later model revision.
-Change history belongs in Git and task records; required migration guidance
-belongs in the [compatibility guide](compatibility-guides/0.2.x.md).
+Change history belongs in Git and task records. Update current references
+directly under the [compatibility policy](compatibility-policy.md).
 
 ## Before broader launch
 
