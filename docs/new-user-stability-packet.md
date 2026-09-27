@@ -9,7 +9,6 @@ which gates turn those statements into evidence.
 Read this with:
 
 - [first-run-contract.md](first-run-contract.md)
-- [production-readiness-scorecard.md](production-readiness-scorecard.md)
 - [feature-stages.md](feature-stages.md)
 - [proof-backed-checking.md](proof-backed-checking.md)
 - [mint-gate.md](mint-gate.md)
@@ -75,7 +74,7 @@ Read this with:
 | 3 | Pure expression/FIR lowering preserves source semantics | Differential, roundtrip, phase expectations, typed lowering tests | Add small source/target model checks for arithmetic, ADTs, tuples/lists, and simple matches. |
 | 4 | Ownership-sensitive Rust emission keeps later source reads valid | Narrow translation check covers direct branch/list reuse; artifact expectations cover selected shapes | Extend obligations to match arms, destructuring, helper-call returns, and nested branch/list reuse. |
 | 5 | `runa verify` asks the kernel/solver the intended theorem | Preview; computation lemmas are checked but broader elaboration remains trusted | Snapshot theorem shapes for representative invariants and reject unsupported automation cleanly. |
-| 6 | Storage and law examples preserve high-level domain meaning | Research-grade | Keep them as pressure tests until contracts, canaries, and failure modes are explicit. |
+| 6 | Law examples preserve high-level domain meaning | Research-grade | Keep them as pressure tests until contracts, canaries, and failure modes are explicit. |
 
 ## Fail-Closed Inventory
 

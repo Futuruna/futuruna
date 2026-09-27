@@ -11,7 +11,6 @@ It answers three questions:
 For the detailed contracts behind each lane, see:
 
 - [docs/mint-gate.md](mint-gate.md)
-- [docs/production-readiness-scorecard.md](production-readiness-scorecard.md)
 - [docs/new-user-stability-packet.md](new-user-stability-packet.md)
 - [docs/compatibility-policy.md](compatibility-policy.md)
 - [docs/feature-stages.md](feature-stages.md)
