@@ -111,13 +111,13 @@ at tilpasse fakta.
 Modellen giver ikke tilladelse til at hæve en pension og afgør ikke civilretlig
 ret til tilbagebetaling.
 
-## Migration og efterprøvning
+## Inputformat og efterprøvning
 
 Typede beregninger er Preview. Kontrakthashen skal svare til den valgte model:
-generer frisk schema og skabelon, overfør kun gennemgåede kildefakta og beregn
-berørte resultater igen. Ved migrering af ældre `.runa`-konstruktører af
-`Pbl18Betaling` og `Pbl18Årsbetaling` angives det valgfrie felt
-`par22e_genindbetaling`, normalt `None`.
+generér frisk schema og skabelon, overfør kun gennemgåede kildefakta og beregn
+berørte resultater igen. `.runa`-konstruktører af `Pbl18Betaling` og
+`Pbl18Årsbetaling` angiver `par22e_genindbetaling` eksplicit: `None` for en
+afklaret almindelig betaling, ellers de dokumenterede genindbetalingsfakta.
 Udeladt valgfrit felt i JSON betyder fravær, ikke dokumenteret korrektion.
 
 [Datogrænserne](../../tests/personskat_pension_redeposit_test.runa) og

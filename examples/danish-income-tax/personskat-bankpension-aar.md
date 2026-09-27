@@ -87,12 +87,13 @@ kildegrundlag. Modellen autentificerer ikke afgørelser eller id'er, opdager
 ikke samme dokument under forskellige id'er og afstemmer ikke flere personers
 eller indkomstårs separate inputfiler.
 
-## Migration og kontrol
+## Inputformat og kontrol
 
-Generer frisk schema/skabelon. `bank_årsplacering` er et nyt valgfrit JSON-felt,
-men ikke valgfri afklaring for den relevante bankbetaling. Tidligere gemte
-arbejdsgiver-rateopsparinger uden feltet kræver gennemgang; kopier ikke
-eksemplets godkendelse eller en fiktiv bekræftelse til en rigtig sag.
+Generér frisk schema/skabelon og overfør kun gennemgåede fakta; redigér ikke
+kontrakthashen for at omgå kontrollen. `bank_årsplacering` er valgfrit i JSON,
+men afklaringen er påkrævet for den relevante bankbetaling. Et udeladt felt
+bekræfter ikke almindelig behandling. Kopiér ikke eksemplets godkendelse
+eller en fiktiv bekræftelse til en rigtig sag.
 `.runa`-konstruktører af `Pbl18Årsbetaling` angiver feltet eksplicit.
 
 [Komponentgrænser](../../tests/personskat_pension_bank_year_test.runa) og

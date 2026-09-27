@@ -159,19 +159,14 @@ after combining that category's expenses. Independent confirmation of the
 administrative rounding rule is still a launch follow-up; the integer-cap
 regressions do not depend on fractional rounding.
 
-## Migration and unfinished coverage
+## Input contract and coverage limits
 
-The supplier-age correction adds no input fields, but changes the Preview
-metadata fingerprint. Regenerate templates and transfer reviewed facts without
-editing their dates or stored hashes. Old results for delayed payments to a
-private supplier must be recalculated; a later birthday cannot establish
-eligibility for earlier work. This does not change caps or payment-year routing.
-
-The original Boligjob integration added a required field to the Preview
-calculation input. Regenerate templates and migrate confirmed facts, not
-fingerprints. Existing fictional
-no-deduction constructors explicitly use `IngenBoligjobudgifter`; that is not an
-appropriate automatic choice for private cases.
+The canonical Preview calculation requires `lønmodtager.ligningsfradrag.boligjob`.
+Generate a fresh template and transfer reviewed facts without editing dates or
+stored hashes. Recalculate saved results for delayed payments to a private
+supplier if the supplier's age was checked against the payment year instead of
+the work year. Fictional no-deduction constructors use `IngenBoligjobudgifter`;
+use that variant for a private case only when no relevant expenses are confirmed.
 
 Insurance allocation, advance payments, work before April 1, 2022 and annual limits
 after 2026 are not yet supported. Such active input must be reported as outside
