@@ -22107,6 +22107,15 @@ impl Interpreter {
                 ref body,
                 ref env,
             } => {
+                if params.len() != args.len() {
+                    return self.panic_or_ground_fail(format!(
+                        "function call `{}` expects {} argument{} but got {}",
+                        name.as_deref().unwrap_or("<closure>"),
+                        params.len(),
+                        if params.len() == 1 { "" } else { "s" },
+                        args.len()
+                    ));
+                }
                 let depth = self.runtime_function_call_depth.get();
                 if depth >= RUNTIME_FUNCTION_CALL_DEPTH_LIMIT {
                     return self.panic_or_ground_fail(format!(
@@ -69301,6 +69310,12 @@ starters first from mechanisms paths for node activation "{digest}" using values
         assert!(diagnostics
             .iter()
             .any(|diag| diag.message.contains("has no field `missing`")));
+        let diagnostics = check_source_for_diagnostics(&format!(
+            "{declarations}> invalid(value: Result(Amount, String)) -> Int {{ value.value }}"
+        ));
+        assert!(diagnostics.iter().any(|diag| {
+            diag.message.contains("Result(") && diag.message.contains("has no field `value`")
+        }));
     }
 
     #[test]

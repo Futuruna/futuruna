@@ -38892,11 +38892,15 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
         all_names.push("self".to_string());
         let mut all_tys = scope_tys.clone();
         all_tys.extend(method_param_tys.clone());
-        all_tys.push(FirTy::Unknown);
+        all_tys.push(FirTy::Named(self.rust_type_name(scope_name)));
 
         let prev_local_bindings = self.local_bindings.clone();
         let prev_copy_vars = self.copy_vars.clone();
         let prev_in_self_method = self.in_self_method;
+        let prev_borrow_params = std::mem::replace(
+            &mut self.current_borrow_params,
+            BTreeSet::from(["self".to_string()]),
+        );
         for (name, ty) in all_names.iter().zip(all_tys.iter()) {
             self.local_bindings.insert(name.clone());
             if Self::fir_ty_is_copy(ty) {
@@ -39002,6 +39006,7 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
         self.allow_global_getter_refs = prev_allow_global_getter_refs;
         self.binary_global_env_arg_in_scope = prev_binary_global_env_arg_in_scope;
         self.binary_global_value_refs_in_scope = prev_binary_global_value_refs_in_scope;
+        self.current_borrow_params = prev_borrow_params;
         rendered
     }
 
@@ -51592,7 +51597,8 @@ fn __futuruna_map_get<'a, K: Ord, V>(map: &'a BTreeMap<K, V>, key: &K) -> Option
                             } else {
                                 true
                             };
-                            let clone_suffix = if needs_clone && !self.copy_vars.contains(field) {
+                            let field_is_copy = Self::fir_ty_is_copy(&self.infer_expr_fir_ty(expr));
+                            let clone_suffix = if needs_clone && !field_is_copy {
                                 ".clone()"
                             } else {
                                 ""
@@ -62427,7 +62433,7 @@ assert_with_message(true, message())
     #[test]
     fn compiled_optional_field_projection_preserves_payload_access_and_short_circuiting() {
         let source = include_str!("../../tests/differential/corpus/optional_field_projection.runa");
-        let expected = "7\n0\n7\n-1\n9\ntrue\nfalse\n[9]\nfalse\ntrue";
+        let expected = "7\n0\n7\n-1\n9\ntrue\nfalse\n[9]\nfalse\ntrue\n7\n0\n107\n100";
         assert_eq!(interpret_test_source(source, None).trim(), expected);
         assert_eq!(compile_and_run_test_program(source).trim(), expected);
     }

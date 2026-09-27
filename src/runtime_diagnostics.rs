@@ -16,6 +16,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn closure_arity_errors_prevent_body_effects_in_every_runtime_boundary() {
+        for source in [
+            "= value = 7\n> read(value) { @ print(\"unexpected\"); value }\nread()",
+            "= value = 7\n= read = |value| { @ print(\"unexpected\"); value }\nread()",
+            "= read = |value| { @ print(\"unexpected\"); value }\nread(1, 2)",
+            "= read = || { @ print(\"unexpected\"); 7 }\nread(1)",
+            "# Amount(value: Int)\n= value = Some(Amount(7))\n> amount_or_zero(value: Option(Amount)) -> Int { @ print(\"unexpected\"); match value { | Some(amount) -> amount.value | None -> 0 } }\n= absent = None\nabsent.amount_or_zero()",
+        ] {
+            // Exercise the runtime backstop independently of static arity checks.
+            let statements = Parser::new(Lexer::new(source).tokenize(), source)
+                .parse_program()
+                .unwrap();
+            for boundary in ["ordinary", "calculation", "ground"] {
+                let mut interpreter = Interpreter::new();
+                interpreter.suppress_output = true;
+                let mut env = interpreter.default_env();
+                let message = match boundary {
+                    "ordinary" => interpreter
+                        .run_program_with_diagnostics(
+                            &statements,
+                            &mut env,
+                            Path::new("closure-arity.runa"),
+                            source,
+                        )
+                        .unwrap_err()
+                        .message,
+                    "calculation" => {
+                        let error = interpreter
+                            .with_calculation_runtime(|runtime| {
+                                runtime.run_program(&statements, &mut env)
+                            })
+                            .unwrap_err();
+                        let CalculationRuntimeFailure::InvalidValue(message) = error else {
+                            panic!("{boundary}: {source}: {error:?}");
+                        };
+                        message
+                    }
+                    _ => {
+                        interpreter.ground_collection_limit = Some(1024);
+                        interpreter.run_program(&statements, &mut env);
+                        let error = interpreter.ground_error.take().unwrap();
+                        let ExploreRuntimeFailure::RuntimeError { message } = error else {
+                            panic!("{boundary}: {source}: {error:?}");
+                        };
+                        message
+                    }
+                };
+                assert!(
+                    message.contains("expects") && message.contains("argument"),
+                    "{boundary}: {source}: {message}"
+                );
+                assert!(interpreter.output.is_empty(), "{boundary}: {source}");
+            }
+        }
+    }
+
+    #[test]
     fn missing_fields_use_calculation_and_ground_failure_channels() {
         let source = "\"value\".missing";
         let statements = Parser::new(Lexer::new(source).tokenize(), source)

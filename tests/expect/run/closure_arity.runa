@@ -1,0 +1,7 @@
+-- expect-command: interp
+-- expect-status: fail
+-- expect-stderr: expects 1 argument but got 0
+-- expect-stdout-not: unexpected
+> invoke(callback) { callback() }
+= value = 7
+invoke(|value| { @ print("unexpected"); value })

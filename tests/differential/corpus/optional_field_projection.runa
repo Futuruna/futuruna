@@ -1,5 +1,11 @@
 # Amount(value: Int)
-# Holder(amount: Option(Amount))
+# Holder(amount: Option(Amount)) {
+    > report_amount(self) -> Int { amount_or_zero(self.amount) }
+    > with_offset(self) -> Int {
+        = amount = 100
+        amount_or_zero(self.amount) + amount
+    }
+}
 # Parcel(a) = Parcel(item: a)
 
 > amount_or_zero(value: Option(Amount)) -> Int {
@@ -21,3 +27,7 @@
 @ print(show(map([Amount(value = 9)], |value| value.value)))
 @ print(show(False && { assert(False); True }))
 @ print(show(True || { assert(False); False }))
+@ print(show(present.report_amount()))
+@ print(show(absent.report_amount()))
+@ print(show(present.with_offset()))
+@ print(show(absent.with_offset()))

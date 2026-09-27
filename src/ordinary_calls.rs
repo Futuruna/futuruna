@@ -263,8 +263,17 @@ impl TypeChecker {
                 }))
             } else if matches!(
                 owner,
-                "Int" | "Float" | "Bool" | "String" | "Char" | "Unit" | "List" | "Map" | "Set"
-                    | "Option" | "Result"
+                "Int"
+                    | "Float"
+                    | "Bool"
+                    | "String"
+                    | "Char"
+                    | "Unit"
+                    | "List"
+                    | "Map"
+                    | "Set"
+                    | "Option"
+                    | "Result"
             ) {
                 Some(false)
             } else {
@@ -326,9 +335,9 @@ impl TypeChecker {
                 name.as_str(),
                 "Int" | "Float" | "Bool" | "String" | "Char" | "Unit"
             ),
-            Ty::Unit => true,
+            Ty::Unit | Ty::Optional(_) => true,
             Ty::App(head, _) => {
-                matches!(head.as_ref(), Ty::Name(name) if matches!(name.as_str(), "List" | "Map" | "Set" | "Tuple"))
+                matches!(head.as_ref(), Ty::Name(name) if matches!(name.as_str(), "List" | "Map" | "Set" | "Tuple" | "Option" | "Result"))
             }
             Ty::Ref(inner) | Ty::MutRef(inner) | Ty::Shared(inner) => {
                 Self::ordinary_non_callable_type(inner)

@@ -216,6 +216,10 @@ Int -> Bool              -- function from Int to Bool
 a -> b                   -- generic function type
 ```
 
+Function and closure calls must supply exactly the declared number of arguments.
+A missing argument never takes its value from a same-named outer binding, and
+extra arguments are not silently discarded.
+
 ### Generic type variables
 Lowercase single letters are type variables: `a`, `b`, `c`, etc. They become uppercased Rust generics (`A`, `B`, `C`). Uppercase names like `T` pass through unchanged.
 
