@@ -1,0 +1,16 @@
+-- A partial case with two entries for one key of an open collection is
+-- refused when it is decoded, as a complete one is: it asks for no need.
+-- expect-command: call
+-- expect-status: fail
+-- expect-input: open_duplicate_key.json
+-- expect-args: --entry deemed --partial
+-- expect-stdout-file: open_duplicate_key_partial.stdout
+-- roundtrip-skip: `lookup` runs only in the interpreter
+
+# Balance(@ field(key = True, label = "Day") day: String, @ field(label = "Value", unit = "øre") value: Int)
+# Case(@ field(label = "Delisted on") delisted: String, @ field(label = "Balance", open = True) balances: List(Balance), statements: List(Balance))
+
+@ entry("Deemed distribution")
+> deemed(c: Case) -> Int {
+    lookup(c.balances, c.delisted).value
+}

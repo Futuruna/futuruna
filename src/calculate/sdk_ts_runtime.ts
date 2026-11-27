@@ -22,6 +22,31 @@ export const SetSchema = <T>(item: z.ZodType<T>): z.ZodType<T[]> =>
     "expected a set without duplicate values",
   );
 
+/**
+ * An open collection (`@ field(open = True)`): an array that gives each key
+ * once, as the engine decodes it; `lookup` finds one entry per key. An entry
+ * whose key is left out (in a partial case) is not compared.
+ */
+export const OpenListSchema = <T>(item: z.ZodType<T>, keyField: string, field: string): z.ZodType<T[]> =>
+  z.array(item).superRefine((entries, context) => {
+    const first = new Map<string, number>();
+    entries.forEach((entry, index) => {
+      const key = typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>)[keyField] : undefined;
+      if (key === undefined || key === null) return;
+      const shownKey = canonicalJson(key);
+      const earlier = first.get(shownKey);
+      if (earlier === undefined) {
+        first.set(shownKey, index);
+        return;
+      }
+      context.addIssue({
+        code: "custom",
+        path: [index],
+        message: `the open collection \`${field}\` has two entries whose \`${keyField}\` is ${shownKey} (entries ${String(earlier)} and ${String(index)}); \`lookup\` finds one entry per key, so give each key once`,
+      });
+    });
+  });
+
 function canonicalJson(value: unknown): string {
   if (value === undefined) return "undefined";
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;

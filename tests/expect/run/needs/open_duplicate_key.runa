@@ -1,0 +1,17 @@
+-- An open collection gives each key once: a case with two entries for one
+-- key is refused when it is decoded, at the later entry, naming the field and
+-- the key; the law never runs on it. A closed keyed list may repeat a key.
+-- expect-command: call
+-- expect-status: fail
+-- expect-input: open_duplicate_key.json
+-- expect-args: --entry deemed
+-- expect-stdout-file: open_duplicate_key.stdout
+-- roundtrip-skip: `lookup` runs only in the interpreter
+
+# Balance(@ field(key = True, label = "Day") day: String, @ field(label = "Value", unit = "øre") value: Int)
+# Case(@ field(label = "Delisted on") delisted: String, @ field(label = "Balance", open = True) balances: List(Balance), statements: List(Balance))
+
+@ entry("Deemed distribution")
+> deemed(c: Case) -> Int {
+    lookup(c.balances, c.delisted).value
+}

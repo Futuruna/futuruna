@@ -1,0 +1,37 @@
+{
+  "$futuruna": {
+    "schema": "futuruna.entry.input.v2",
+    "schema_hash": "6f57de820cc0e7d1a405a628867eda47bbdef66131bb634d1a73282282dcd7dc",
+    "entry": "deemed"
+  },
+  "cases": [
+    {
+      "case_id": "two-balances-one-day",
+      "input_status": "ready",
+      "input": {
+        "delisted": "2027-02-20",
+        "balances": [
+          { "day": "2027-02-20", "value": 1740 },
+          { "day": "2027-02-21", "value": 5 },
+          { "day": "2027-02-20", "value": 101740 }
+        ],
+        "statements": []
+      }
+    },
+    {
+      "case_id": "one-balance-per-day",
+      "input_status": "ready",
+      "input": {
+        "delisted": "2027-02-20",
+        "balances": [
+          { "day": "2027-02-20", "value": 1740 },
+          { "day": "2027-02-21", "value": 5 }
+        ],
+        "statements": [
+          { "day": "2027-02-20", "value": 1 },
+          { "day": "2027-02-20", "value": 2 }
+        ]
+      }
+    }
+  ]
+}

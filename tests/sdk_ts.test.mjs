@@ -1121,6 +1121,56 @@ test('an empty open collection is no input path; an empty closed one is, and the
   assert.deepEqual(result.unusedPaths, ['events']);
 });
 
+test('an open collection gives each key once: the SDK refuses a second entry for a key before the engine, and the engine refuses the same case alike', options, async () => {
+  const dir = project('duplicate');
+  writeFileSync(join(dir, 'duplicate.entry.runa'), emptyModel);
+  run(binary, ['sdk', 'ts', 'duplicate.entry.runa', '--out', 'sdk'], dir);
+  compile(dir, ['sdk/index.ts']);
+  const sdk = await import(pathToFileURL(join(dir, 'build/sdk/index.js')));
+  const message = 'the open collection `balances` has two entries whose `day` is "2027-02-20" (entries 0 and 2); '
+    + '`lookup` finds one entry per key, so give each key once';
+  const twice = {
+    delisted: '2027-02-20',
+    balances: [{ day: '2027-02-20', value: 1740 }, { day: '2027-02-21', value: 5 }, { day: '2027-02-20', value: 101740 }],
+    events: [{ id: 'e1', amount: 1 }, { id: 'e1', amount: 2 }],
+  };
+  let engineCalls = 0;
+  const engine = {
+    async call() { engineCalls += 1; throw new Error('the engine is not called'); },
+    async callPartial() { engineCalls += 1; throw new Error('the engine is not called'); },
+  };
+  for (const call of [sdk.deemed(engine, twice), sdk.deemedQuery(engine, twice)]) {
+    await assert.rejects(call, (error) => {
+      assert.equal(error.name, 'CalculationError');
+      assert.equal(error.kind, 'input');
+      assert.deepEqual(error.issues.map((issue) => [issue.path, issue.message]), [[['balances', 2], message]]);
+      return true;
+    });
+  }
+  assert.equal(engineCalls, 0);
+
+  // The engine refuses the same wire case, complete and partial: the same message at the same entry.
+  const document = {
+    $futuruna: { schema: sdk.INPUT_SCHEMA, schema_hash: sdk.SCHEMA_HASH.deemed, entry: 'deemed' },
+    cases: [{ case_id: 'twice', input_status: 'ready', input: sdk.toWire(sdk.deemedEntry.input, twice) }],
+  };
+  writeFileSync(join(dir, 'twice.json'), JSON.stringify(document));
+  for (const flags of [[], ['--partial']]) {
+    const p = spawnSync(binary, ['call', 'duplicate.entry.runa', '--entry', 'deemed', '--input', 'twice.json', ...flags], {
+      cwd: dir, encoding: 'utf8', timeout: 600000,
+    });
+    assert.ifError(p.error);
+    const output = JSON.parse(p.stdout);
+    assert.deepEqual(output.results, [], `${flags}`);
+    assert.deepEqual(output.diagnostics.map((item) => [item.path, item.message]), [['$.balances[2]', message]], `${flags}`);
+  }
+
+  // Distinct keys pass, a closed keyed list may repeat a key, and partial entries that leave their key out are not compared.
+  const once = { ...twice, balances: twice.balances.slice(0, 2) };
+  assert.ok(sdk.AccountSchema.safeParse(once).success);
+  assert.ok(sdk.PartialAccountSchema.safeParse({ balances: [{ value: 1 }, { value: 2 }] }).success);
+});
+
 test('the runtime package is the compilation of the runtime source, at Futuruna\'s version', options, async () => {
   const { compileRuntime, runtimeJs, runtimeDts } = await import(pathToFileURL(join(root, 'scripts/sdk-runtime.mjs')));
   const { js, dts } = compileRuntime(deps);
