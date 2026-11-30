@@ -1,0 +1,20 @@
+{
+  "$futuruna": {
+    "schema": "futuruna.entry.output.v1",
+    "schema_hash": "6f57de820cc0e7d1a405a628867eda47bbdef66131bb634d1a73282282dcd7dc",
+    "entry": "deemed"
+  },
+  "results": [
+    {
+      "case_id": "one-balance-per-day",
+      "result": 1740
+    }
+  ],
+  "diagnostics": [
+    {
+      "case_id": "two-balances-one-day",
+      "path": "$.balances[2]",
+      "message": "the open collection `balances` has two entries whose `day` is \"2027-02-20\" (entries 0 and 2); `lookup` finds one entry per key, so give each key once"
+    }
+  ]
+}

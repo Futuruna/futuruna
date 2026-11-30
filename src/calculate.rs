@@ -5531,6 +5531,15 @@ fn decode_named_fields(
                 continue;
             }
         };
+        if field.open {
+            errors.extend(open_duplicate_keys(
+                field_value,
+                &field_ty,
+                &field.name,
+                contract,
+                &field_path(path, &field.name),
+            ));
+        }
         match decode_value(
             field_value,
             &field_ty,
@@ -5548,6 +5557,51 @@ fn decode_named_fields(
     } else {
         Err(errors)
     }
+}
+
+/// An open collection gives each key once: `lookup` finds the entry by its
+/// key, so a later entry whose key an earlier entry gives is refused, naming
+/// the field and the key. An entry that leaves its key out (a partial case)
+/// is not compared; a malformed entry is the decoder's to report.
+fn open_duplicate_keys(
+    value: &JsonValue,
+    ty: &CalculationTypeRef,
+    field: &str,
+    contract: &CalculationContract,
+    path: &str,
+) -> Vec<CalculationValueError> {
+    let (Some(entries), CalculationTypeRef::List { item }) = (value.as_array(), ty) else {
+        return Vec::new();
+    };
+    let CalculationTypeRef::Named { name, .. } = item.as_ref() else {
+        return Vec::new();
+    };
+    let Some(key_field) = contract
+        .definition(name)
+        .and_then(|definition| definition.key.as_deref())
+    else {
+        return Vec::new();
+    };
+    let mut first = BTreeMap::new();
+    let mut errors = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let Some(key) = entry.get(key_field).filter(|key| !key.is_null()) else {
+            continue;
+        };
+        let key = key.to_string();
+        match first.get(&key) {
+            Some(earlier) => errors.push(value_error(
+                format!("{path}[{index}]"),
+                format!(
+                    "the open collection `{field}` has two entries whose `{key_field}` is {key} (entries {earlier} and {index}); `lookup` finds one entry per key, so give each key once"
+                ),
+            )),
+            None => {
+                first.insert(key, index);
+            }
+        }
+    }
+    errors
 }
 
 fn decode_variant(
@@ -10118,6 +10172,97 @@ mod calculation_execution_tests {
             }))
             .expect_err("duplicate Set members must be rejected");
         assert!(duplicate_error.to_string().contains("duplicate set value"));
+    }
+
+    const OPEN_DUPLICATE_SOURCE: &str = r#"
+# Balance(@ field(key = True) day: String, value: Int)
+# Case(delisted: String, @ field(open = True) balances: List(Balance), statements: List(Balance))
+
+@ entry
+> deemed(c: Case) -> Int {
+    lookup(c.balances, c.delisted).value
+}
+"#;
+
+    const OPEN_DUPLICATE_MESSAGE: &str = "the open collection `balances` has two entries whose `day` is \"2027-02-20\" (entries 0 and 2); `lookup` finds one entry per key, so give each key once";
+
+    /// An open collection gives each key once: a later entry with a key an
+    /// earlier entry gives is refused when the case is decoded, complete or
+    /// partial, naming the field and the key. A closed keyed list keeps its
+    /// duplicates, and partial entries that leave their key out are not
+    /// compared.
+    #[test]
+    fn an_open_collection_refuses_two_entries_with_one_key_at_decode() {
+        let contract = contract_from_source(OPEN_DUPLICATE_SOURCE);
+        let twice = serde_json::json!({
+            "delisted": "2027-02-20",
+            "balances": [
+                { "day": "2027-02-20", "value": 1740 },
+                { "day": "2027-02-21", "value": 5 },
+                { "day": "2027-02-20", "value": 101740 }
+            ],
+            "statements": [
+                { "day": "2027-02-20", "value": 1 },
+                { "day": "2027-02-20", "value": 2 }
+            ]
+        });
+        let expected = vec![value_error("$.balances[2]", OPEN_DUPLICATE_MESSAGE)];
+        assert_eq!(
+            contract.decode_input_diagnostics(&twice).map(|_| ()),
+            Err(expected.clone())
+        );
+        assert_eq!(
+            contract.decode_partial_input(&twice).map(|_| ()),
+            Err(expected)
+        );
+
+        let mut once = twice.clone();
+        once["balances"][2]["day"] = serde_json::json!("2027-02-22");
+        assert!(contract.decode_input(&once).is_ok());
+
+        let keys_left_out = serde_json::json!({
+            "balances": [{ "value": 1 }, { "value": 2 }]
+        });
+        assert!(contract.decode_partial_input(&keys_left_out).is_ok());
+    }
+
+    /// The WebAssembly engine's `Model` calls a [`PreparedEntry`]: a case with
+    /// two entries for one key is a diagnostic there, complete and partial,
+    /// and the law never runs on it.
+    #[test]
+    fn a_prepared_entry_refuses_two_entries_with_one_key() {
+        let stmts = Parser::new(
+            Lexer::new(OPEN_DUPLICATE_SOURCE).tokenize(),
+            OPEN_DUPLICATE_SOURCE,
+        )
+        .parse_program()
+        .expect("fixture parses");
+        let contract = contract_from_source(OPEN_DUPLICATE_SOURCE);
+        let envelope = partial_envelope(
+            &contract,
+            serde_json::json!({
+                "delisted": "2027-02-20",
+                "balances": [
+                    { "day": "2027-02-20", "value": 1740 },
+                    { "day": "2027-02-21", "value": 5 },
+                    { "day": "2027-02-20", "value": 101740 }
+                ],
+                "statements": []
+            }),
+        );
+        let mut prepared = PreparedEntry::new(contract, stmts.into(), None, None);
+        for output in [
+            prepared.invoke(&envelope),
+            prepared.invoke_partial(&envelope, partial::PartialMode::Propagate),
+        ] {
+            assert!(output.results.is_empty(), "{}", document(&output));
+            let refused: Vec<_> = output
+                .diagnostics
+                .iter()
+                .map(|diagnostic| (diagnostic.path.as_str(), diagnostic.message.as_str()))
+                .collect();
+            assert_eq!(refused, [("$.balances[2]", OPEN_DUPLICATE_MESSAGE)]);
+        }
     }
 
     /// Each case sends to a top-level actor, subscribes (in a named scope) to

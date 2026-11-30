@@ -11,6 +11,30 @@ export const FloatSchema = z.number().refine(Number.isFinite, "expected a finite
 export const CharSchema = z.string().refine((text) => /^[\s\S]$/u.test(text), "expected exactly one character");
 /** `Set(T)`: an array without duplicate values. */
 export const SetSchema = (item) => z.array(item).refine((values) => new Set(values.map(canonicalJson)).size === values.length, "expected a set without duplicate values");
+/**
+ * An open collection (`@ field(open = True)`): an array that gives each key
+ * once, as the engine decodes it; `lookup` finds one entry per key. An entry
+ * whose key is left out (in a partial case) is not compared.
+ */
+export const OpenListSchema = (item, keyField, field) => z.array(item).superRefine((entries, context) => {
+    const first = new Map();
+    entries.forEach((entry, index) => {
+        const key = typeof entry === "object" && entry !== null ? entry[keyField] : undefined;
+        if (key === undefined || key === null)
+            return;
+        const shownKey = canonicalJson(key);
+        const earlier = first.get(shownKey);
+        if (earlier === undefined) {
+            first.set(shownKey, index);
+            return;
+        }
+        context.addIssue({
+            code: "custom",
+            path: [index],
+            message: `the open collection \`${field}\` has two entries whose \`${keyField}\` is ${shownKey} (entries ${String(earlier)} and ${String(index)}); \`lookup\` finds one entry per key, so give each key once`,
+        });
+    });
+});
 function canonicalJson(value) {
     if (value === undefined)
         return "undefined";

@@ -10,6 +10,12 @@ export declare const FloatSchema: z.ZodNumber;
 export declare const CharSchema: z.ZodString;
 /** `Set(T)`: an array without duplicate values. */
 export declare const SetSchema: <T>(item: z.ZodType<T>) => z.ZodType<T[]>;
+/**
+ * An open collection (`@ field(open = True)`): an array that gives each key
+ * once, as the engine decodes it; `lookup` finds one entry per key. An entry
+ * whose key is left out (in a partial case) is not compared.
+ */
+export declare const OpenListSchema: <T>(item: z.ZodType<T>, keyField: string, field: string) => z.ZodType<T[]>;
 declare const isoDateBrand: unique symbol;
 /**
  * A Futuruna `Date`: an ISO 8601 calendar date `YYYY-MM-DD`, years 0000 to

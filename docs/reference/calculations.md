@@ -1061,6 +1061,12 @@ entries the law asks for:
   given yet. Its bare path is no input path (only its entries are), so it is
   never among a result's unused paths; an empty closed list is, when the law
   does not read it.
+- An open field gives each key once. A case with two entries for one key is
+  refused when it is decoded, complete or partial, before the law runs: an
+  input diagnostic at the later entry (`$.balances[2]`) that names the field,
+  the key and both entries. The TypeScript SDK's input validator refuses it
+  too. A partial entry that leaves its key out is not compared. A closed keyed
+  list may repeat a key; `lookup` on it gives the first.
 - `lookup` runs in the interpreter; `runa build` and `runa run` refuse it.
 
 An entry whose key is unknown before the match keeps the result unknown with
@@ -1655,7 +1661,10 @@ list index or an entry key) and the key in `keys`. Its answer is the whole
 entry: `given(need, { day, value })`, which `setAt` adds to the collection,
 taking the key from the path when the value leaves it out and throwing a
 `PathError` when the value gives another. The open field is optional in the
-input type, and the collection itself is no pattern.
+input type, and the collection itself is no pattern. Its schema
+(`OpenListSchema`) refuses a case with two entries for one key before the
+engine is called: a `CalculationError` of kind `input`, whose issue is at the
+later entry and names the field and the key, as the engine's diagnostic does.
 
 ```ts
 function answerFromLedger(c: PartialTaxCase, need: TaxReportNeed): PartialTaxCase {

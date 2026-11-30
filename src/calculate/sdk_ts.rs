@@ -1558,7 +1558,20 @@ impl<'a> Sdk<'a> {
     fn schema_body(&self, definition: &CalculationTypeDefinition, side: Side) -> String {
         let partial = side == Side::Partial;
         let field_schema = |field: &CalculationField| {
-            let schema = self.zod(&field.ty, side);
+            let schema = match (&field.ty, field.open) {
+                // An open collection gives each key once, as the engine
+                // decodes it.
+                (CalculationTypeRef::List { item }, true) => match self.element_key(item) {
+                    Some(key) => format!(
+                        "OpenListSchema({}, {}, {})",
+                        self.element_zod(item, side),
+                        string_literal(&key.field),
+                        string_literal(&camel_case(&field.name))
+                    ),
+                    None => self.zod(&field.ty, side),
+                },
+                _ => self.zod(&field.ty, side),
+            };
             if partial || field.open {
                 format!("{schema}.optional()")
             } else {

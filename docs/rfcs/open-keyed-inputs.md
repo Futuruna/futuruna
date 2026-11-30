@@ -78,6 +78,22 @@ past it, even when the entry's value is never read.
 An open field may be left out of a case in every mode: it then has no entries
 given yet. It is never unknown as a whole.
 
+### One entry per key
+
+An open collection gives each key once. A case that gives two entries with
+the same key is refused when it is decoded, complete or partial, by
+`runa call`, the WebAssembly engine and the TypeScript SDK's input
+validator alike, at the later entry's path and naming the field and the key:
+
+```text
+$.balances[2]: the open collection `balances` has two entries whose `day` is "2027-02-20" (entries 0 and 2); `lookup` finds one entry per key, so give each key once
+```
+
+An entry that leaves its key out (in a partial case) is not compared until a
+later call gives its key. A closed keyed list keeps its duplicates: `lookup`
+on it is `find` by the key, and gives the first. (Decided in 0.8.1; before,
+the case was accepted and `lookup` silently took the first entry.)
+
 ### No whole-collection reads
 
 The case never holds all of an open collection, so no read of it as a whole
@@ -184,6 +200,13 @@ const resolve: DeemedResolve = async (needs) => {
   is written.
 - **`Option(T)` from `lookup` on an open collection.** Its `None` could never
   happen, so a law would carry a branch that claims something false.
+- **Two entries with one key settled by their order, or refused only when
+  looked up.** Taking the first (as 0.7 and 0.8.0 did) or the last decides
+  silently between two facts that contradict each other; in a tax case two
+  balances for one day moved the tax base by 100.000 kr. Refusing at the
+  `lookup` would accept or refuse the same case depending on which keys the
+  law happens to ask. The case is refused when it is decoded, before the law
+  runs.
 
 ## Open questions
 
@@ -196,7 +219,5 @@ const resolve: DeemedResolve = async (needs) => {
   reads are refused.
 - **`pathof` of an entry.** `pathof(Case::balances[day = "…"])` is not written
   yet; a test compares an entry need by its `keys`.
-- **Two entries with one key.** `lookup` takes the first; the input is not
-  refused.
 - **Maps.** An open `Map` input could follow the same marker if a law needs
   keyed values without a record.
