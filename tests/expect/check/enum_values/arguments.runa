@@ -1,0 +1,12 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `values(Type)` takes the name of one enum type, got 2 arguments
+-- expect-stderr: `values(Type)` takes the name of one enum type, got 0 arguments
+-- expect-stderr: `values(Box)` lists the constructors of an enum without type parameters, and `Box` takes type parameters
+-- expect-stderr: `values(Type)` lists the constructors of an enum without type parameters, such as `values(Status)`; a type applied to arguments has no such list
+# Status = Open | Closed
+# Box(a) = Full(a) | Empty
+= two = values(Status, Status)
+= none = values()
+= generic = values(Box)
+= applied = values(Box(Int))

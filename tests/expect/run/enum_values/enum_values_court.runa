@@ -1,0 +1,2 @@
+-- expect-skip: dependency-only fixture: enum_values_interp and enum_values_compiled list its enum
+# Court = Supreme | Appeal | District

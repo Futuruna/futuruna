@@ -1,0 +1,10 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `værdier(Fund)` lists the constructors of an enum whose constructors carry no payload, and `Fund` is a record with fields
+-- expect-stderr: `værdier(Type)` takes the name of an enum type, and `Ja` is a constructor; write `værdier(Svar)` for every constructor of `Svar`
+-- A Danish file writes `values` as `værdier`; diagnostics name it so.
+@ sprog da
+# Svar = Ja | Nej
+# Fund(svar: Svar)
+= fund = værdier(Fund)
+= svar = værdier(Ja)

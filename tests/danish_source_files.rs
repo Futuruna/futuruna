@@ -325,10 +325,14 @@ fn every_danish_builtin_name_names_an_existing_builtin() {
             _ => {}
         }
     }
+    // `values(Type)` takes a type name, not a value, so the checker recognises
+    // it as a form of its own rather than a builtin signature.
     let missing: Vec<_> = DANISH_BUILTIN_NAMES
         .iter()
         .filter(|(_, english)| {
-            !checker.builtins.contains_key(*english) && !prelude_names.contains(*english)
+            !checker.builtins.contains_key(*english)
+                && !prelude_names.contains(*english)
+                && *english != futuruna::enum_values::ENUM_VALUES
         })
         .collect();
     assert!(

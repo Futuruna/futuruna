@@ -62,6 +62,7 @@ pub use live_streams::{
     finite_only_stream_operator_message, ActorRef, LiveStream, FINITE_ONLY_STREAM_OPERATORS,
     LIVE_STREAM_OPERATORS, LIVE_STREAM_SNAPSHOT_OPERATORS,
 };
+pub mod enum_values;
 pub mod explore;
 mod host_effects;
 pub use host_effects::{audit_host_effect_diagnostics, is_host_effect_builtin};
@@ -448,6 +449,7 @@ pub const DANISH_BUILTIN_NAMES: &[(&str, &str)] = &[
     ("sorter_efter", "sort_by"),
     ("nogen", "any"),
     ("alle", "all"),
+    ("værdier", "values"),
     ("flad_afbild", "flat_map"),
     ("par", "zip"),
     ("numerer", "enumerate"),
@@ -24286,6 +24288,14 @@ impl Interpreter {
             if function_name == RECORD_UPDATE_MARKER {
                 return self.eval_record_update(expression, env);
             }
+            // A checked program runs elaborated, with every `values(Type)`
+            // written as its list; the checked program Explore evaluates
+            // keeps the call.
+            if function_name == enum_values::ENUM_VALUES {
+                if let Some(values) = self.eval_enum_values(arguments, env) {
+                    return values;
+                }
+            }
             let namespace = self.namespace_for_env(env);
             if function_name == "lookup"
                 && arguments.len() == 2
@@ -33497,6 +33507,12 @@ pub struct TypeChecker {
     /// source span. Elaboration writes each as its constructor call.
     record_updates:
         BTreeMap<Option<PathBuf>, BTreeMap<(usize, usize), record_update::RecordUpdate>>,
+    /// Checked `values(Type)` calls by file and source span. Elaboration
+    /// writes each as the list of the enum's constructors.
+    enum_values: BTreeMap<Option<PathBuf>, BTreeMap<(usize, usize), enum_values::EnumValues>>,
+    /// How each enum declared with `#` declares its constructors, for
+    /// `values(Type)`.
+    enum_declarations: BTreeMap<String, enum_values::EnumDeclaration>,
     /// Literals that take a named scalar type, waiting for their checks.
     scalar_literals: RefCell<Vec<scalar_types::ScalarLiteral>>,
     /// Runs the checks of named scalars on literals, built on first use.
@@ -50548,6 +50564,8 @@ impl TypeChecker {
             scalar_types: BTreeMap::new(),
             scalar_conversions: BTreeMap::new(),
             record_updates: BTreeMap::new(),
+            enum_values: BTreeMap::new(),
+            enum_declarations: BTreeMap::new(),
             scalar_literals: RefCell::new(Vec::new()),
             scalar_evaluator: None,
             prelude_functions: BTreeSet::new(),
@@ -55413,6 +55431,9 @@ impl TypeChecker {
                     if !locals.contains_key(name) {
                         if self.is_unit_conversion_name(name) && args.len() == 1 {
                             return Some(name.clone());
+                        }
+                        if let Some(list) = self.enum_values_result(name, args, locals) {
+                            return Some(list);
                         }
                         if let Some(scalar) = self.scalar_conversion_result(name, args, locals) {
                             return Some(scalar);
@@ -60443,12 +60464,16 @@ impl TypeChecker {
                     variants,
                     methods,
                     field_meta,
-                    ..
+                    except_from,
                 }) => {
                     self.check_name_against_units(name);
                     self.clear_constructor_owner(name);
                     self.types.insert(name.clone());
                     self.register_open_and_key_fields(name, variants, field_meta.as_deref());
+                    self.enum_declarations.insert(
+                        name.clone(),
+                        enum_values::EnumDeclaration::of(variants, except_from.is_some()),
+                    );
                     self.type_parameters_by_owner.insert(
                         name.clone(),
                         params
@@ -64190,6 +64215,10 @@ impl TypeChecker {
                 // record type.
                 if let Some((base, updates)) = record_update_parts(expr) {
                     self.check_record_update(expr, base, updates, _in_fn);
+                    return;
+                }
+                // `values(Type)` lists the constructors of an enum.
+                if self.check_enum_values_call(expr, func, args) {
                     return;
                 }
                 if let ExprKind::Var(name) = &func.kind {

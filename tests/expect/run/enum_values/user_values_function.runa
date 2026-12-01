@@ -1,0 +1,10 @@
+-- expect-command: run
+-- expect-status: pass
+-- expect-stdout: 42
+-- expect-stdout: [2, 3]
+-- A function named `values` is called as written; it is not the builtin.
+# Status = Open | Closed
+> values(n: Int) -> Int { n + 1 }
+@ print(show(values(41)))
+> doubled(values: List(Int)) -> List(Int) { map(values, |n| n + 1) }
+@ print(show(doubled([1, 2])))

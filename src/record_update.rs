@@ -40,7 +40,7 @@ type RecordConstructor = (String, TypeConstructorSignature);
 
 impl TypeChecker {
     /// Every constructor declared for `owner`, with its signature.
-    fn constructors_of(&self, owner: &str) -> Vec<RecordConstructor> {
+    pub(crate) fn constructors_of(&self, owner: &str) -> Vec<RecordConstructor> {
         let mut constructors = self
             .constructor_signatures
             .iter()

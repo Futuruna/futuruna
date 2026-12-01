@@ -847,6 +847,85 @@ fn enum_set_claims_outside_the_encoding_are_unsupported_with_a_reason() {
     );
 }
 
+/// `any(values(T), |x| body)` is the disjunction of `body` for each
+/// constructor of `T`, and `all(...)` the conjunction: claims over a ruling
+/// register read through `values(Ruling)` are proved over every attack, a
+/// false one is refuted with an attack, and `any` over a computed list is
+/// unsupported with a reason.
+#[test]
+fn any_and_all_over_enum_values_are_finite_disjunctions_and_conjunctions() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/verify/enum_values_quantifiers.runa");
+    let verified = run_runa(&[
+        "verify",
+        "--smt",
+        fixture.to_str().expect("UTF-8 fixture path"),
+    ]);
+    let stdout = String::from_utf8_lossy(&verified.stdout);
+    assert_eq!(
+        verified.status.code(),
+        Some(1),
+        "stdout:\n{stdout}\nstderr:\n{}",
+        String::from_utf8_lossy(&verified.stderr)
+    );
+    // `holds` is one SMT function: the disjunction of `valid` applied to each
+    // ruling, so its definition names each ruling once.
+    let section = invariant_section(&stdout, "no_level_disagrees");
+    let holds = section
+        .lines()
+        .find(|line| line.contains("(define-fun") && line.contains("(or "))
+        .unwrap_or_else(|| panic!("no disjunction over the rulings:\n{section}"));
+    for ruling in ["R1", "R2", "R3"] {
+        assert_eq!(
+            holds.matches(&format!(" {ruling} ")).count(),
+            1,
+            "{ruling} in {holds}"
+        );
+    }
+    // Over a list the claim computes, `any` is not translated.
+    let unsupported = invariant_section(&stdout, "mapped_register");
+    assert!(
+        unsupported.contains("SMT fallback skipped: predicate ")
+            && !unsupported.contains("declare-const"),
+        "{unsupported}"
+    );
+    if z3_available() {
+        for invariant in [
+            "supreme_covers_only_glass_in_the_face",
+            "covered_needs_a_weapon",
+            "no_level_disagrees",
+            "r1_never_speaks_alone",
+            "some_ruling_speaks",
+            "covered_by_a_weapon",
+            "one_supreme_ruling",
+        ] {
+            assert!(
+                stdout.contains(&format!("PROVED: |{invariant}| holds for every input")),
+                "missing proof for {invariant}:\n{stdout}"
+            );
+        }
+        // Appeal covers an attack with a weapon; every attack is one the
+        // rulings disagree on.
+        for (invariant, witness) in [
+            ("appeal_never_covers", "a = Attack(weapon: Yes, face: "),
+            ("rulings_agree", "a = Attack(weapon: "),
+        ] {
+            let refuted = invariant_section(&stdout, invariant);
+            assert!(
+                refuted.contains(&format!("COUNTEREXAMPLE found for |{invariant}|"))
+                    && refuted.lines().any(|line| line.trim().starts_with(witness)),
+                "{refuted}"
+            );
+        }
+        assert!(
+            stdout.contains("Verification: 7 of 10 invariant(s) proved, 1 unsupported."),
+            "{stdout}"
+        );
+    } else {
+        assert!(stdout.contains("Z3 not found"), "{stdout}");
+    }
+}
+
 #[test]
 fn allow_unsupported_accepts_untranslatable_claims_but_not_refuted_ones() {
     let mixed = Path::new(env!("CARGO_MANIFEST_DIR"))

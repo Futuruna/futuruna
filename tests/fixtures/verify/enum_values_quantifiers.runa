@@ -1,0 +1,40 @@
+-- A ruling register read through `values(Ruling)`: `any` over every ruling
+-- is the disjunction of its body for each ruling, `all` the conjunction, so
+-- a claim about what some (every) ruling says is proved over every attack.
+# Ruling = R1 | R2 | R3
+# Court = Supreme | Appeal
+# Assessment = Covered | NotCovered | NoSource
+# YesNo = Yes | No
+# Attack(weapon: YesNo, face: YesNo)
+
+| court(r: Ruling): Court -> Appeal
+| court(r) -> Supreme under r == R1
+
+| says(r: Ruling, a: Attack): Assessment -> NoSource
+| says(r, a) -> Covered under r == R1 && a.weapon == Yes && a.face == Yes
+| says(r, a) -> Covered under r == R2 && a.weapon == Yes
+| says(r, a) -> NotCovered under r == R3 && a.weapon == No
+
+| valid(r: Ruling, level: Court, v: Assessment, a: Attack): Bool -> court(r) == level && says(r, a) == v
+
+-- Does a ruling at `level` say `v` about the attack?
+| holds(level: Court, v: Assessment, a: Attack): Bool -> any(values(Ruling), |r| valid(r, level, v, a))
+-- Does every ruling say something about the attack?
+| every_ruling_speaks(a: Attack): Bool -> all(values(Ruling), |r| says(r, a) != NoSource)
+| covered(r: Ruling, a: Attack): Bool -> says(r, a) == Covered
+| supreme(r: Ruling): Bool -> court(r) == Supreme
+
+| supreme_covers_only_glass_in_the_face: holds(Supreme, Covered, a) -> !holds(Supreme, Covered, a) || (a.weapon == Yes && a.face == Yes)
+| covered_needs_a_weapon: holds(n, Covered, a) -> !holds(n, Covered, a) || a.weapon == Yes
+| no_level_disagrees: holds(n, Covered, a) -> !(holds(n, Covered, a) && holds(n, NotCovered, a))
+| r1_never_speaks_alone: every_ruling_speaks(a) -> !every_ruling_speaks(a)
+| some_ruling_speaks: every_ruling_speaks(a) -> !all(values(Ruling), |r| says(r, a) == NoSource)
+| covered_by_a_weapon: covered(R2, a) -> any(values(Ruling), |r| covered(r, a)) == (a.weapon == Yes)
+| one_supreme_ruling: supreme(R1) -> any(values(Ruling), supreme) && !all(values(Ruling), supreme)
+
+-- False claims: the counterexample is an attack the rulings treat so.
+| appeal_never_covers: holds(Appeal, Covered, a) -> !holds(Appeal, Covered, a)
+| rulings_agree: every_ruling_speaks(a) -> all(values(Ruling), |r| says(r, a) == says(R2, a))
+
+-- `any` over a list the claim computes is not translated.
+| mapped_register: covered(R2, a) -> any(map(values(Ruling), |r| r), |r| covered(r, a)) == (a.weapon == Yes)

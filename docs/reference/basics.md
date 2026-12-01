@@ -3,6 +3,7 @@ feature_stage: mixed
 feature_stage_surfaces:
   - core-language-syntax
   - record-update
+  - enum-values
 ---
 
 # Futuruna Basics
@@ -466,6 +467,7 @@ For the complete standard library with all ~70 builtins, see [stdlib.md](stdlib.
 | `foldl` | `(List(a), b, (b, a) -> b) -> b` | Left fold |
 | `scan` | `(List(a), b, (b, a) -> b) -> List(b)` | Accumulator after each element |
 | `range` | `(Int, Int) -> List(Int)` | Range `[start, end)` |
+| `values` | `Type -> List(Type)` | The constructors of a payload-free enum, in declaration order (Preview; see [stdlib](stdlib.md#the-constructors-of-an-enum)) |
 
 ### Math
 | Function | Signature | Description |
@@ -653,6 +655,7 @@ source line spells them (`fold`, not `foldl`; `returner`, not `return`).
 | `sorter_efter` | `sort_by` |
 | `nogen` | `any` |
 | `alle` | `all` |
+| `værdier` | `values` |
 | `flad_afbild` | `flat_map` |
 | `par` | `zip` |
 | `numerer` | `enumerate` |

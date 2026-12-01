@@ -645,6 +645,71 @@ fn relational_explore_cli_closes_a_successor_built_by_a_record_update_exactly() 
 }
 
 #[test]
+fn relational_explore_cli_closes_a_successor_built_from_enum_values_exactly() {
+    let _host = EXPLORE_HOST
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let temp = TestDirectory::new();
+    let fixture = temp.path().join("enum-values-successor.runa");
+    // The successors are the other constructors of `Kind`, read through
+    // `values(Kind)` in a helper and in a find. Explore reads the checked
+    // program before elaboration: the call is a constant list.
+    std::fs::write(
+        &fixture,
+        r#"# Kind = Alpha | Beta | Gamma
+# Row(kind: Kind, n: Int)
+
+> neighbours(row: Row) -> List(Row) {
+    map(filter(values(Kind), |kind| kind != row.kind), |kind| Row(kind = kind, n = row.n))
+}
+
+? explore enum_values_successor {
+    from {
+        vary kind in [Alpha, Beta, Gamma]
+        let before = Row(kind = kind, n = 0)
+        given context = ()
+    }
+
+    transition after in neighbours(before)
+    find all_cases = all
+    find changed = matches of before.kind != after.kind
+    find to_alpha = matches of any(values(Kind), |k| k == after.kind && k == Alpha)
+
+    results changed_summary from find changed {
+        group all
+        aggregate [cases = count_distinct(case_id)]
+        select [cases]
+    }
+}
+"#,
+    )
+    .expect("write enum-values Explore fixture");
+    let run_state = temp.path().join("enum-values-state");
+    let output_directory = temp.path().join("enum-values-output");
+
+    let output = run_explore_query(
+        &fixture,
+        "enum_values_successor",
+        &run_state,
+        &output_directory,
+    );
+    assert_success(&output);
+    let report = parse_stdout(&output);
+    assert_complete(&report);
+    // Each kind has the two others as neighbours; two of the six moves end
+    // at Alpha.
+    for (find, selected) in [("all_cases", "6"), ("changed", "6"), ("to_alpha", "2")] {
+        assert_exact_count(&named_find(&report["counts"], find)["selected"], selected);
+        assert_eq!(named_find(&report["answer"], find)["frontier_closed"], true);
+        assert_exact_count(
+            &named_find(&report["answer"], find)["selected_cases"],
+            selected,
+        );
+    }
+    assert_eq!(report["publication"]["caught_up"], true);
+}
+
+#[test]
 fn relational_explore_cli_publishes_an_absent_closed_mechanism_as_exact_empty() {
     let _host = EXPLORE_HOST
         .lock()

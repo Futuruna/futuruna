@@ -1,0 +1,16 @@
+-- expect-command: run
+-- expect-status: pass
+-- expect-stdout: [HR, VLR, Byret]
+-- expect-stdout: true
+-- expect-stdout: false
+-- A Danish file writes `values` as `værdier`.
+@ sprog da
+# Dom = HR | VLR | Byret
+# Vurdering = Omfattet | IkkeOmfattet
+
+| udsagn(d: Dom): Vurdering -> IkkeOmfattet
+| udsagn(d) -> Omfattet under d == HR
+
+@ skriv(vis(værdier(Dom)))
+@ skriv(vis(nogen(værdier(Dom), |d| udsagn(d) == Omfattet)))
+@ skriv(vis(alle(værdier(Dom), |d| udsagn(d) == Omfattet)))

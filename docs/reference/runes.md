@@ -10,6 +10,7 @@ feature_stage_surfaces:
   - named-scalar-types
   - rule-result-types
   - record-update
+  - enum-values
 ---
 
 # The Seven Runes
@@ -1166,6 +1167,29 @@ and compare the two:
 `| same_without_x: uafhængig(a) -> uafhængig(a) == uafhængig(a with { x = Ja })`
 is proved when `uafhængig` does not read `x`, and refuted with a witness when
 it does.
+
+### Quantifying over the constructors of an enum
+
+[`values(Type)`](stdlib.md#the-constructors-of-an-enum) (Preview) is the list
+of the constructors of an enum whose constructors carry no payload. In a
+claim, and in the rules and functions it calls, `any(values(T), |x| body)` is
+the disjunction of `body` with `x` replaced by each constructor, in order, and
+`all(values(T), |x| body)` the conjunction; a named function or rule of one
+parameter may stand for the lambda (`any(values(T), p)`). Each constructor's
+body is translated once and a rule family stays one SMT function, so a claim's
+script grows linearly with the enum. A register of rulings asked through one
+rule is then proved for every attack, and a ruling added to the type is asked
+without editing the rule:
+
+```runa
+| holds(level: Court, v: Assessment, a: Attack): Bool -> any(values(Ruling), |r| valid(r, level, v, a))
+| no_level_disagrees: holds(n, Covered, a) -> !(holds(n, Covered, a) && holds(n, NotCovered, a))
+```
+
+`any` and `all` over another written-out list are translated the same way.
+Over a list a claim computes (`map(...)`, a parameter), they make the claim
+unsupported with the reason. `set_from_list(values(T))` is the set of every
+constructor.
 
 ### Verifying rule dispatch
 

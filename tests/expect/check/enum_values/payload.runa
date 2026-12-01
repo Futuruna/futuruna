@@ -1,0 +1,8 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `values(Shape)` lists the constructors of an enum whose constructors carry no payload, and `Circle`, `Square` of `Shape` carry a payload; a value of `Shape` is more than its constructor
+-- expect-stderr: `values(Fund)` lists the constructors of an enum whose constructors carry no payload, and `Fund` is a record with fields
+# Shape = Circle(radius: Int) | Square(Int) | Dot
+# Fund(weapon: Bool)
+= shapes = values(Shape)
+= funds = values(Fund)

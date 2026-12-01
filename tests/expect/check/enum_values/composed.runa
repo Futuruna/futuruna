@@ -1,0 +1,7 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `values(Signal)` lists the constructors an enum declares itself, and `Signal` includes the constructors of `Light`; declare its constructors one by one
+-- An enum that includes another type's constructors is not enumerated.
+# Light = Red | Green
+# Signal = Light | Blinking
+= signals = values(Signal)
