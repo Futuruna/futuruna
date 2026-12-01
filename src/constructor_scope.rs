@@ -804,6 +804,7 @@ impl TypeChecker {
             && !self.has_unit_conversions()
             && !self.has_scalar_conversions()
             && !self.has_record_updates()
+            && !self.has_enum_values()
         {
             return None;
         }
@@ -813,6 +814,7 @@ impl TypeChecker {
             ConstructorElaboration::default()
         };
         self.elaborate_record_updates(root, &mut elaboration);
+        self.elaborate_enum_values(root, &mut elaboration);
         self.elaborate_unit_conversions(root, &mut elaboration);
         self.elaborate_scalar_conversions(root, &mut elaboration);
         Some(elaboration)

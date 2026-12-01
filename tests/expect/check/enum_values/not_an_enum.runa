@@ -1,0 +1,16 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `values(Int)` lists the constructors of an enum declared with `#`, and `Int` is not one; write the values as a list, such as `[...]`
+-- expect-stderr: `values(Bool)` lists the constructors of an enum declared with `#`, and `Bool` is not one; write the values as `[False, True]`
+-- expect-stderr: `values(Type)` takes the name of an enum type, and no type `Missing` is declared
+-- expect-stderr: `values(Type)` takes the name of an enum type, and `n` is a value
+-- expect-stderr: `values(Type)` takes the name of an enum type, and `Open` is a constructor; write `values(Status)` for every constructor of `Status`
+-- expect-stderr: `values(Type)` takes the name of an enum type, such as `values(Status)`
+# Status = Open | Closed
+= n = 3
+= ints = values(Int)
+= booleans = values(Bool)
+= missing = values(Missing)
+= value = values(n)
+= constructor = values(Open)
+= expression = values(n + 1)

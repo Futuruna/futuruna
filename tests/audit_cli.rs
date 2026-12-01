@@ -1166,3 +1166,53 @@ fn clause_audit_analyses_guards_over_enum_sets() {
         "{unreachable}"
     );
 }
+
+/// Guards over `values(Ruling)` are analysed as the disjunction (`any`) or
+/// conjunction (`all`) over the rulings: a guard no attack satisfies, a
+/// default every attack passes by, and two guards one attack meets.
+#[test]
+fn clause_audit_analyses_guards_over_enum_values() {
+    let fixture = topology_fixture("clause_enum_values.runa");
+    let stdout = audit_stdout(&fixture);
+    if !z3_available() {
+        assert!(stdout.contains("Not run: Z3 not found"), "{stdout}");
+        return;
+    }
+    assert!(
+        stdout.contains("2 rule families, 8 clauses: 8 analyzed, 0 not analyzed"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(
+            "Findings: 2 unreachable clause, 0 shadowed with a different result, 1 overlapping guards, 0 gap"
+        ),
+        "{stdout}"
+    );
+    // The report names the fixture by its full path: find each finding by
+    // the clause it reports.
+    let unreachable = |line: usize| {
+        stdout
+            .split("\n\n")
+            .find(|block| {
+                block.contains("Unreachable clause in decide/1: ")
+                    && block.contains(&format!("clause_enum_values.runa:{line} never fires"))
+            })
+            .unwrap_or_else(|| panic!("line {line} is not unreachable:\n{stdout}"))
+    };
+    // R2 never covers an attack, so not every ruling covers one.
+    assert!(
+        unreachable(16).contains("Its guard is unsatisfiable: no input makes it hold."),
+        "{stdout}"
+    );
+    // Every attack has a weapon (R1 covers) or not (R2 rejects).
+    assert!(
+        unreachable(15).contains("Every input satisfying its guard is taken first by:"),
+        "{stdout}"
+    );
+    // No weapon and the face: R2 rejects and R3 covers.
+    let overlap = finding_block(&stdout, "Overlapping guards in decide/1: ");
+    assert!(
+        overlap.contains("Witness: a = (Attack No Yes)"),
+        "{overlap}"
+    );
+}

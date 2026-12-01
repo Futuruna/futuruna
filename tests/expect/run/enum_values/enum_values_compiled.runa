@@ -1,0 +1,35 @@
+-- expect-command: run
+-- expect-stdout-file: ../../golden/run/enum_values.stdout
+-- `values(Type)` lists the constructors of an enum whose constructors carry no
+-- payload, in declaration order, natively as in the interpreter.
+@ import ./enum_values_court
+# Dom = HR | VLR | ØLR | Byret
+# Status = Final | Reversed
+# Light = Red | Amber | Green
+# Flag = Red | White
+# Single = Only
+
+| status(d: Dom): Status -> Final
+| status(d) -> Reversed under d == VLR
+
+| covered(d: Dom): Bool -> d == HR || d == Byret
+
+> some_final_covers() -> Bool { any(values(Dom), |d| status(d) == Final && covered(d)) }
+> every_final_covers() -> Bool { all(values(Dom), |d| status(d) == Reversed || covered(d)) }
+
+> finals() -> List(Dom) { filter(values(Dom), |d| status(d) == Final) }
+
+@ print(show(values(Dom)))
+@ print(show(some_final_covers()))
+@ print(show(every_final_covers()))
+@ print(show(finals()))
+@ print(show(map(values(Status), |s| show(s))))
+@ print(show(length(values(Dom))))
+-- An imported enum, shared constructor names and a one-constructor enum.
+@ print(show(values(Court)))
+@ print(show(values(Light)))
+@ print(show(values(Flag)))
+@ print(show(any(values(Flag), |f| f == Flag.Red)))
+@ print(show(values(Single)))
+-- A set of every constructor.
+@ print(show(set_len(set_from_list(values(Light)))))

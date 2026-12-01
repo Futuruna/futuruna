@@ -1,0 +1,27 @@
+-- `values(Type)` is written as the list of the enum's constructors: read by
+-- `any`, `all`, `filter`, `map` and `length`, from a rule and a function,
+-- for shared constructor names, and turned into a set.
+# Dom = HR | VLR | ØLR | Byret
+# Status = Final | Reversed
+# Light = Red | Amber | Green
+# Flag = Red | White
+
+| status(d: Dom): Status -> Final
+| status(d) -> Reversed under d == VLR
+
+| covered(d: Dom): Bool -> d == HR || d == Byret
+
+| some_final_covers(n: Int): Bool -> n > 0 && any(values(Dom), |d| status(d) == Final && covered(d))
+
+> finals() -> List(Dom) { filter(values(Dom), |d| status(d) == Final) }
+
+@ print(show(values(Dom)))
+@ print(show(some_final_covers(1)))
+@ print(show(all(values(Dom), |d| status(d) == Reversed || covered(d))))
+@ print(show(finals()))
+@ print(show(map(values(Status), |s| show(s))))
+@ print(show(length(values(Dom))))
+@ print(show(values(Light)))
+@ print(show(values(Flag)))
+@ print(show(filter(values(Flag), |f| f != Flag.Red)))
+@ print(show(set_len(set_from_list(values(Light)))))

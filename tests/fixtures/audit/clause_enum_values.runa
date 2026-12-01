@@ -1,0 +1,18 @@
+-- Guards that read every ruling through `values(Ruling)`: the audit reads
+-- `all` as the conjunction over the rulings and `any` as the disjunction, so
+-- it finds that no attack is covered by every ruling, that the default is
+-- never reached, and that a covering and a rejecting ruling can meet.
+# Ruling = R1 | R2 | R3
+# YesNo = Yes | No
+# Attack(weapon: YesNo, face: YesNo)
+# Outcome = Covered | NotCovered | Open
+
+| says(r: Ruling, a: Attack): Outcome -> Open
+| says(r, a) -> Covered under r == R1 && a.weapon == Yes
+| says(r, a) -> NotCovered under r == R2 && a.weapon == No
+| says(r, a) -> Covered under r == R3 && a.face == Yes
+
+| decide(a: Attack): Outcome -> Open
+| decide(a) -> Covered under all(values(Ruling), |r| says(r, a) == Covered)
+| decide(a) -> Covered under any(values(Ruling), |r| says(r, a) == Covered)
+| decide(a) -> NotCovered under any(values(Ruling), |r| says(r, a) == NotCovered)

@@ -137,6 +137,18 @@
       ]
     },
     {
+      "id": "enum-values",
+      "kind": "language",
+      "name": "The constructors of an enum (`values(Type)`)",
+      "stage": "preview",
+      "notes": "Intended for real use while the contract is hardened: the constructors of an enum whose constructors carry no payload, in declaration order, elaborated to their list literal for the interpreter, native code and WebAssembly; `runa verify` and `runa audit` read `any`/`all` over it as the finite disjunction/conjunction. Records, payload constructors, builtin and generic types and enums that include another type's constructors are rejected.",
+      "docs": [
+        "docs/reference/stdlib.md",
+        "docs/reference/runes.md",
+        "docs/reference/basics.md"
+      ]
+    },
+    {
       "id": "unit-types",
       "kind": "language",
       "name": "Unit types for whole numbers (`# unit`)",
@@ -710,7 +722,8 @@
       "stage": "mixed",
       "surfaces": [
         "core-language-syntax",
-        "record-update"
+        "record-update",
+        "enum-values"
       ]
     },
     {
@@ -749,7 +762,8 @@
         "unit-types",
         "named-scalar-types",
         "rule-result-types",
-        "record-update"
+        "record-update",
+        "enum-values"
       ]
     },
     {
@@ -757,7 +771,8 @@
       "stage": "mixed",
       "surfaces": [
         "documented-stdlib",
-        "http-builtins"
+        "http-builtins",
+        "enum-values"
       ]
     },
     {

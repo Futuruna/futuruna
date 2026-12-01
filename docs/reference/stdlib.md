@@ -3,6 +3,7 @@ feature_stage: mixed
 feature_stage_surfaces:
   - documented-stdlib
   - http-builtins
+  - enum-values
 ---
 
 # Standard Library
@@ -176,6 +177,46 @@ return the error from the enclosing function, or `match` on `Ok`/`Err`.
 `head([])` is a runtime error. `tail([])` returns `[]`.
 
 Out-of-range direct indexing (`xs[i]`) and `nth(xs, i)` are runtime errors.
+
+### The constructors of an enum
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `values` | `Type -> List(Type)` | Every constructor of an enum whose constructors carry no payload, in declaration order (Preview) |
+
+`values(Type)` names a type, not a value: `values(Ruling)` for
+`# Ruling = Supreme | Appeal | District` is `[Supreme, Appeal, District]`, a
+`List(Ruling)`. A model can ask a question of every constructor instead of
+listing them by hand, and a constructor added to the type is asked too:
+
+```runa
+# Ruling = Supreme | Appeal | District
+# Status = Final | Reversed
+
+| status(r: Ruling): Status -> Final
+| status(r) -> Reversed under r == Appeal
+
+@ print(show(values(Ruling)))                                -- [Supreme, Appeal, District]
+@ print(show(any(values(Ruling), |r| status(r) == Reversed))) -- true
+@ print(show(filter(values(Ruling), |r| status(r) == Final))) -- [Supreme, District]
+```
+
+The type must be an enum declared with `#` whose constructors carry no
+payload, declared without type parameters and listing its constructors
+itself. A record, an enum with a payload constructor, a builtin type such as
+`Int` or `Bool`, a generic type, an enum that includes another type's
+constructors, a constructor and a value are type errors. A function, rule or
+binding named `values` is called as written. A Danish file writes
+`værdier(Type)`.
+
+The call is the list of the constructors in the interpreter, in native code
+and in WebAssembly. `runa verify` and `runa audit` read
+`any(values(T), |x| p(x))` as the disjunction of `p` over the constructors and
+`all(values(T), |x| p(x))` as the conjunction, so a claim about what some or
+every constructor does can be proved (see
+[Verifying invariants](runes.md#quantifying-over-the-constructors-of-an-enum)).
+An Explore domain `vary x in values(Type)` is Explore's own finite type and
+also takes `Bool`, `Option(T)` and records.
 
 ---
 

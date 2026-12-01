@@ -16309,6 +16309,13 @@ impl<'program, 'registry> SmtRuleLowerer<'program, 'registry> {
                             return Some(return_type.clone());
                         }
                     }
+                    // `any` and `all` answer a Boolean.
+                    if matches!(name.as_str(), "any" | "all")
+                        && arguments.len() == 2
+                        && !self.function_names.contains(name)
+                    {
+                        return Some("Bool".to_string());
+                    }
                     if !self.function_names.contains(name) {
                         if let Some(type_name) =
                             self.infer_set_call_type(name, arguments, environment)
@@ -16615,6 +16622,19 @@ impl<'program, 'registry> SmtRuleLowerer<'program, 'registry> {
                             expansion_stack,
                         );
                     }
+                    if let Some(lowered) = (!self.function_names.contains(name))
+                        .then(|| {
+                            self.lower_finite_quantifier(
+                                name,
+                                arguments,
+                                environment,
+                                expansion_stack,
+                            )
+                        })
+                        .flatten()
+                    {
+                        return lowered.map(|lowered| Expr::new(lowered.kind, span));
+                    }
                     if let Some(signature) = self.constructor_signature(name, arguments) {
                         let ordered = if has_named_args(arguments) {
                             reorder_named_args_by_names(&signature.field_names(), arguments)
@@ -16907,6 +16927,111 @@ impl<'program, 'registry> SmtRuleLowerer<'program, 'registry> {
                 Box::new(right),
             ))
         }))
+    }
+
+    /// `any(xs, p)` and `all(xs, p)` over a written-out list, which is what
+    /// `values(Type)` is after elaboration: the disjunction (conjunction) of
+    /// `p` applied to each element in order, `False` (`True`) for no
+    /// elements. Each application is lowered once, so the term grows
+    /// linearly with the list. An element that is a constant (a nullary
+    /// constructor, a literal) is substituted for the lambda's parameter;
+    /// any other is bound once. `None` for every other call.
+    fn lower_finite_quantifier(
+        &self,
+        name: &str,
+        arguments: &[Expr],
+        environment: &SmtLoweringEnv,
+        expansion_stack: &mut Vec<RuleDispatchKey>,
+    ) -> Option<Result<Expr, String>> {
+        let (operator, empty_value) = match name {
+            "any" => ("||", false),
+            "all" => ("&&", true),
+            _ => return None,
+        };
+        let [collection, predicate] = arguments else {
+            return None;
+        };
+        // Over any other list the call stays as written, and the claim is
+        // unsupported with the reason its parts give.
+        let ExprKind::List(items) = &collection.kind else {
+            return None;
+        };
+        let mut terms = Vec::with_capacity(items.len());
+        for item in items {
+            let span = item.span;
+            let term = match &predicate.kind {
+                ExprKind::Lambda(parameters, body) if parameters.len() == 1 => {
+                    let parameter = &parameters[0];
+                    let constant = match &item.kind {
+                        ExprKind::Lit(_) => true,
+                        ExprKind::Var(constructor) => self
+                            .unique_nullary_constructor_parent(constructor)
+                            .is_some(),
+                        _ => false,
+                    };
+                    if constant {
+                        let mut item_environment = environment.clone();
+                        let lowered_item =
+                            match self.lower_expr(item, environment, expansion_stack) {
+                                Ok(lowered_item) => lowered_item,
+                                Err(error) => return Some(Err(error)),
+                            };
+                        match parameter
+                            .ty
+                            .as_ref()
+                            .map(ToString::to_string)
+                            .or_else(|| self.infer_expr_type(item, environment))
+                        {
+                            Some(ty) => item_environment.types.insert(parameter.name.clone(), ty),
+                            None => item_environment.types.remove(&parameter.name),
+                        };
+                        item_environment
+                            .substitutions
+                            .insert(parameter.name.clone(), lowered_item);
+                        self.lower_expr(body, &item_environment, expansion_stack)
+                    } else {
+                        let bound = Expr::new(
+                            ExprKind::Block(vec![
+                                Stmt::Bind(
+                                    Pat::Var(parameter.name.clone()),
+                                    parameter.ty.clone(),
+                                    item.clone(),
+                                ),
+                                Stmt::Expr(body.as_ref().clone()),
+                            ]),
+                            span,
+                        );
+                        self.lower_expr(&bound, environment, expansion_stack)
+                    }
+                }
+                ExprKind::Var(_) => {
+                    let call = Expr::new(
+                        ExprKind::App(Box::new(predicate.clone()), vec![item.clone()]),
+                        span,
+                    );
+                    self.lower_expr(&call, environment, expansion_stack)
+                }
+                _ => {
+                    return Some(Err(format!(
+                        "`{name}` is translatable to SMT only with a lambda of one parameter or a named function"
+                    )))
+                }
+            };
+            match term {
+                Ok(term) => terms.push(term),
+                Err(error) => return Some(Err(error)),
+            }
+        }
+        let Some(last) = terms.pop() else {
+            return Some(Ok(smt_bool(empty_value)));
+        };
+        Some(Ok(terms.into_iter().rev().fold(last, |right, left| {
+            Expr::unspanned(ExprKind::BinOp(
+                operator.to_string(),
+                Box::new(left),
+                Box::new(right),
+            ))
+        })))
     }
 
     /// Lower when one dispatch candidate applies to a call with `arguments`:
