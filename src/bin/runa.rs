@@ -66120,15 +66120,10 @@ assert_with_message(true, message())
         std::path::PathBuf,
         std::path::PathBuf,
     ) {
-        let temp_name = format!(
-            "futuruna_compiled_wrapper_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
-        let temp_dir = std::env::temp_dir().join(temp_name);
+        // A per-process counter, not a timestamp: macOS clocks tick in
+        // microseconds, so two parallel tests could share a directory and run
+        // each other's binary.
+        let temp_dir = unique_temp_workspace("futuruna_compiled_wrapper");
         std::fs::create_dir_all(&temp_dir).unwrap();
 
         let rs_path = temp_dir.join("wrapper_regression.rs");
