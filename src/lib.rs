@@ -64,6 +64,7 @@ pub use live_streams::{
 };
 pub mod enum_values;
 pub mod explore;
+pub mod graph;
 mod host_effects;
 pub use host_effects::{audit_host_effect_diagnostics, is_host_effect_builtin};
 mod function_returns;
