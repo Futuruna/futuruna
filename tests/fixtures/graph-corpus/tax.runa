@@ -1,0 +1,16 @@
+@ import ./money
+@ import ./tax_rates
+
+@ section tax_rules {
+| tax_due(income: Int) -> rounded(income * base_rate() / 100) + top_rate
+}
+
+# TaxCase(income: Int) {
+    | due() -> tax_due(income)
+    | net() -> income - due()
+}
+
+# NetIncomeInput(income: Int)
+
+@ entry
+| net_income(input: NetIncomeInput) -> TaxCase(input.income).net()

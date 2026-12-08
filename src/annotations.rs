@@ -988,9 +988,9 @@ pub fn check_quoted_documents(filename: &str, source: &str) -> Vec<Diagnostic> {
 
 /// A declaration `@ meta(...) for <name>` may name.
 #[derive(Debug, Clone)]
-struct Declaration {
-    kind: &'static str,
-    line: usize,
+pub(crate) struct Declaration {
+    pub(crate) kind: &'static str,
+    pub(crate) line: usize,
 }
 
 /// One file of a program, as the metadata written apart from its
@@ -1006,7 +1006,10 @@ struct ProgramFile {
 }
 
 /// The types, rules, functions and sections a file declares.
-fn file_declarations(source: &str, annotations: &Annotations) -> Vec<(String, Declaration)> {
+pub(crate) fn file_declarations(
+    source: &str,
+    annotations: &Annotations,
+) -> Vec<(String, Declaration)> {
     let mut declarations = Vec::new();
     let mut in_block = false;
     for (index, line) in source.lines().enumerate() {

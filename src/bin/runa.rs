@@ -216,6 +216,10 @@ fn main_inner() {
     let mut meta_type_filter = None;
     let mut meta_role_filter = None;
     let mut meta_json = false;
+    let mut graph_json = false; // --json flag for `runa graph`
+    let mut graph_all = false; // --all flag for `runa graph`
+    let mut graph_only: Vec<String> = Vec::new(); // --only flags for `runa graph`
+    let mut graph_grouping = futuruna::graph::GraphGrouping::default(); // --group, --model
     let mut audit_json = false;
     let mut explore_json = false;
     let mut explore_query = None;
@@ -376,6 +380,31 @@ fn main_inner() {
             }
             "--json" if mode == "meta" => {
                 meta_json = true;
+                i += 1;
+            }
+            "--json" if mode == "graph" => {
+                graph_json = true;
+                i += 1;
+            }
+            "--all" if mode == "graph" => {
+                graph_all = true;
+                i += 1;
+            }
+            "--only" | "--group" | "--model" if mode == "graph" => {
+                if i + 1 >= args.len() || args[i + 1].starts_with('-') {
+                    eprintln!("error: {} requires a value", args[i]);
+                    std::process::exit(1);
+                }
+                add_graph_option(&args[i], &args[i + 1], &mut graph_only, &mut graph_grouping);
+                i += 2;
+            }
+            arg if mode == "graph"
+                && ["--only=", "--group=", "--model="]
+                    .iter()
+                    .any(|prefix| arg.starts_with(prefix)) =>
+            {
+                let (flag, value) = arg.split_once('=').expect("flag has `=`");
+                add_graph_option(flag, value, &mut graph_only, &mut graph_grouping);
                 i += 1;
             }
             "--json" if mode == "audit" => {
@@ -622,7 +651,7 @@ fn main_inner() {
                 );
                 std::process::exit(1);
             }
-            "--output" if matches!(mode, "schema" | "template" | "call") => {
+            "--output" if matches!(mode, "schema" | "template" | "call" | "graph") => {
                 if i + 1 >= args.len() || args[i + 1].starts_with('-') {
                     eprintln!("error: --output requires a path");
                     std::process::exit(1);
@@ -630,7 +659,7 @@ fn main_inner() {
                 calculation_output = Some(args[i + 1].clone());
                 i += 2;
             }
-            arg if matches!(mode, "schema" | "template" | "call")
+            arg if matches!(mode, "schema" | "template" | "call" | "graph")
                 && arg.starts_with("--output=") =>
             {
                 calculation_output = Some(arg["--output=".len()..].to_string());
@@ -894,7 +923,7 @@ fn main_inner() {
                     "  Preview: add, lsp, expect, bench, meta, verify, schema, template, call"
                 );
                 eprintln!(
-                    "  Experimental: audit, explore, wasm, streams/subjects/actors, HTTP builtins, @ rust/@ depend"
+                    "  Experimental: audit, explore, graph, wasm, streams/subjects/actors, HTTP builtins, @ rust/@ depend"
                 );
                 eprintln!("  Machine-readable: runa feature-stages --json");
                 eprintln!("  See docs/feature-stages.md and docs/compatibility-policy.md");
@@ -908,6 +937,15 @@ fn main_inner() {
                 eprintln!("  runa meta --type Warning program.runa  Sweep metadata by type");
                 eprintln!("  runa meta --json --role warning program.runa  Emit audit data");
                 eprintln!("  runa meta --json --role warning examples/  Sweep a source tree");
+                eprintln!(
+                    "  runa graph examples/my-corpus --output graph.html  Draw rules, functions and calls"
+                );
+                eprintln!(
+                    "  runa graph --group 'kapitel-*=personskatteloven' --model 'pengebeloeb*' examples/my-corpus"
+                );
+                eprintln!(
+                    "  runa graph --json --only personskat examples/my-corpus  Emit the call graph"
+                );
                 eprintln!("  runa schema model.entry.runa --entry calculate_tax");
                 eprintln!(
                     "  runa schema model.entry.runa --format compact-json --output schema.json"
@@ -1007,6 +1045,10 @@ fn main_inner() {
             }
             "meta" => {
                 mode = "meta";
+                i += 1;
+            }
+            "graph" => {
+                mode = "graph";
                 i += 1;
             }
             "verify" => {
@@ -1394,6 +1436,17 @@ fn main_inner() {
     }
 
     if let Some(ref path) = filename {
+        if mode == "graph" {
+            write_program_graph(
+                path,
+                graph_json,
+                graph_all,
+                &graph_only,
+                &graph_grouping,
+                calculation_output.as_deref(),
+            );
+            return;
+        }
         if mode == "meta" && std::path::Path::new(path).is_dir() {
             print_meta_directory(
                 path,
@@ -6931,6 +6984,110 @@ fn meta_index_json_value(
         "spans": spans,
         "diagnostics": diagnostics,
     })
+}
+
+/// One `--only`, `--group GLOB=NAME` or `--model GLOB` of `runa graph`.
+fn add_graph_option(
+    flag: &str,
+    value: &str,
+    only: &mut Vec<String>,
+    grouping: &mut futuruna::graph::GraphGrouping,
+) {
+    match flag {
+        "--only" => only.push(value.to_string()),
+        "--model" => grouping.model.push(value.to_string()),
+        _ => {
+            match value.split_once('=') {
+                Some((pattern, group)) if !pattern.is_empty() && !group.is_empty() => grouping
+                    .groups
+                    .push((pattern.to_string(), group.to_string())),
+                _ => {
+                    eprintln!("error: --group requires PATTERN=GROUP, as in 'kapitel-*=personskatteloven'");
+                    std::process::exit(1);
+                }
+            }
+        }
+    }
+}
+
+/// `runa graph DIR`: the rules, functions, scopes and values of the `.runa`
+/// files under `DIR` and the calls between them, as HTML or `--json`.
+fn write_program_graph(
+    directory: &str,
+    json: bool,
+    include_all: bool,
+    only: &[String],
+    grouping: &futuruna::graph::GraphGrouping,
+    output: Option<&str>,
+) {
+    let root = Path::new(directory);
+    if !root.is_dir() {
+        eprintln!("error: runa graph requires a directory of .runa files, not {directory}");
+        std::process::exit(1);
+    }
+    let mut found = Vec::new();
+    collect_runa_files(directory, &mut found);
+    let files: Vec<PathBuf> = found
+        .into_iter()
+        .filter(|file| {
+            include_all
+                || ![".scenario.runa", ".audit.runa", ".explore.runa"]
+                    .iter()
+                    .any(|suffix| file.ends_with(suffix))
+        })
+        .map(PathBuf::from)
+        .filter(|file| {
+            let relative = file.strip_prefix(root).unwrap_or(file).to_string_lossy();
+            only.is_empty()
+                || only
+                    .iter()
+                    .any(|fragment| relative.contains(fragment.as_str()))
+        })
+        .collect();
+    if files.is_empty() {
+        eprintln!("error: no .runa files selected in {directory}");
+        std::process::exit(1);
+    }
+
+    let graph = futuruna::graph::program_graph(root, &files, grouping);
+    let text = if json {
+        serde_json::to_string_pretty(&graph.to_json()).expect("graph is JSON serializable")
+    } else {
+        graph.to_html()
+    };
+    match output {
+        Some(output) => {
+            if let Err(error) = std::fs::write(output, text) {
+                eprintln!("error: cannot write {output}: {error}");
+                std::process::exit(1);
+            }
+        }
+        None => println!("{text}"),
+    }
+    for diagnostic in &graph.diagnostics {
+        eprintln!("error: {diagnostic}");
+    }
+    eprintln!(
+        "graph: {} rules, {} functions, {} scopes, {} values, {} call links in {} files, {} groups{}",
+        graph.count(futuruna::graph::GraphNodeKind::Rule),
+        graph.count(futuruna::graph::GraphNodeKind::Function),
+        graph.count(futuruna::graph::GraphNodeKind::Scope),
+        graph.count(futuruna::graph::GraphNodeKind::Value),
+        graph.edges.len(),
+        graph.files.len(),
+        graph.groups.len(),
+        if graph.shared_names.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; {} names declared in several files",
+                graph.shared_names.len()
+            )
+        }
+    );
+    if !graph.diagnostics.is_empty() {
+        std::process::exit(1);
+    }
 }
 
 fn print_meta_directory(

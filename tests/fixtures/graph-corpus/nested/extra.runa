@@ -1,0 +1,4 @@
+@ import ../tax
+
+| base_rate() -> 25
+| bonus(income: Int) -> tax_due(income) / 10

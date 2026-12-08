@@ -1,6 +1,6 @@
 [package]
 name = "futuruna"
-version = "0.8.1"
+version = "0.9.0"
 edition = "2021"
 autobins = false
 rust-version = "1.94"
@@ -20,6 +20,7 @@ include = [
     "/src/calculate/sdk_ts_runtime.ts",
     "/src/calculate/sdk_ts_runtime.js",
     "/src/calculate/sdk_ts_runtime.d.ts",
+    "/src/graph.html",
     "/docs/feature-stages.json",
     "/README.md",
     "/LICENSE",

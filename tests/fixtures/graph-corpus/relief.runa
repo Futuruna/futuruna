@@ -1,0 +1,17 @@
+| relief_floor() -> 100
+| relief_cap() -> 500
+| pension_bonus() -> 1
+| is_pensioner(age: Int) -> age >= 67
+
+| relief(age: Int, income: Int) -> 0
+| relief(age, income) -> 50 under income < relief_cap()
+| exception pension_bonus relief(age, income) -> 200 under is_pensioner(age) && income < relief_floor()
+
+| bracket(income: Int) -> if income > relief_cap() { 2 } else { 1 }
+
+# ReliefCase(age: Int) {
+    | amount() -> 0
+    | exception senior amount() -> 10 under is_pensioner(age)
+}
+
+| shadowed(relief_cap: Int) -> relief_cap + 1

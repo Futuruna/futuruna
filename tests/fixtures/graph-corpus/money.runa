@@ -1,0 +1,3 @@
+> rounded(amount: Int) -> Int { amount }
+
+| base_rate() -> 25

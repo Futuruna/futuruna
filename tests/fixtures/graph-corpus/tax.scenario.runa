@@ -1,0 +1,3 @@
+@ import ./tax
+
+| check_net() -> net_income(NetIncomeInput(income = 1000))

@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Futuruna graph</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0d12; --fg: #e6e8ee; --muted: #8a90a0; --callee: #ffd166; --caller: #4cc9f0; --panel: #10131a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 10px 16px; border-bottom: 1px solid #1d212b; }
+  h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  #stats { color: var(--muted); margin: 0; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-left: auto; }
+  label { color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  label[hidden] { display: none; }
+  select, input, button { font: inherit; color: var(--fg); background: #151923; border: 1px solid #2a3040; border-radius: 4px; padding: 3px 6px; }
+  input[type=range] { padding: 0; width: 110px; }
+  #search { width: 220px; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  main { display: flex; height: max(520px, calc(100vh - 64px)); }
+  #stage { position: relative; flex: 1; min-width: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #tip { position: absolute; pointer-events: none; max-width: 420px; padding: 8px 10px; background: #151923ee; border: 1px solid #2a3040; border-radius: 6px; }
+  #tip b { font-weight: 600; word-break: break-all; }
+  .callee { color: var(--callee); }
+  .caller { color: var(--caller); }
+  #legend { position: absolute; left: 16px; bottom: 12px; max-width: 46%; pointer-events: none; }
+  #code { width: min(48%, 760px); display: flex; flex-direction: column; border-left: 1px solid #1d212b; background: var(--panel); min-width: 0; }
+  #code[hidden] { display: none; }
+  .code-head { padding: 10px 14px; border-bottom: 1px solid #1d212b; display: grid; gap: 6px; }
+  .code-nav { display: flex; align-items: center; gap: 6px; }
+  .code-nav b { flex: 1; word-break: break-all; font-size: 14px; }
+  .badge { font-size: 11px; padding: 1px 6px; border-radius: 9px; background: #2a3040; color: var(--fg); margin-left: 6px; }
+  .links { max-height: 7.5em; overflow: auto; display: flex; flex-wrap: wrap; gap: 4px; }
+  .links span.title { width: 100%; }
+  a.ref { color: inherit; text-decoration: none; border-bottom: 1px dotted currentColor; cursor: pointer; }
+  a.ref:hover { background: #22293a; }
+  .chip { padding: 0 6px; border-radius: 4px; background: #181c25; }
+  #code-body { flex: 1; overflow: auto; padding: 8px 0 24px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #code-body details { margin: 0 14px 8px; color: var(--muted); font: 12px/1.5 system-ui, sans-serif; }
+  #code-body details pre { white-space: pre-wrap; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #b9bfcc; max-height: 22em; overflow: auto; }
+  .code-line { display: flex; white-space: pre; padding-right: 14px; }
+  .code-line .no { flex: none; width: 5.5em; padding-right: 1em; text-align: right; color: #4b5263; user-select: none; }
+  .code-gap { color: #4b5263; padding-left: 5.5em; }
+  .code-line .str { color: #a8d08d; }
+  .code-line .comment, .code-line.quote { color: #6b7385; }
+  .code-line .self { color: #ffffff; font-weight: 700; }
+  .code-line a.ref { color: var(--callee); }
+  #ranking { padding: 8px 16px 40px; border-top: 1px solid #1d212b; }
+  .ranking-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
+  h2 { font-size: 15px; margin: 0; font-weight: 600; }
+  .muted { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #1a1e27; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--bg); }
+  td.name { white-space: normal; word-break: break-all; }
+  td.where, td.section { color: var(--muted); white-space: normal; word-break: break-all; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: #151923; }
+  tbody tr.pinned { background: #22293a; }
+  .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  .bar { display: inline-block; height: 6px; margin-left: 8px; background: var(--callee); opacity: .6; vertical-align: middle; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Futuruna graph</h1>
+  <p id="stats"></p>
+  <div class="controls">
+    <label>View
+      <select id="view">
+        <option value="groups">by law</option>
+        <option value="depth">depth from entries</option>
+      </select>
+    </label>
+    <label>Links
+      <select id="scope">
+        <option value="all">all</option>
+        <option value="file">between files</option>
+        <option value="group">between groups</option>
+      </select>
+    </label>
+    <label id="model-label" hidden><input id="model" type="checkbox"> <span id="model-text">Model code</span></label>
+    <label>Bundling <input id="beta" type="range" min="0" max="1" step="0.05" value="0.85"></label>
+    <label>Opacity <input id="alpha" type="range" min="0.1" max="5" step="0.1" value="1"></label>
+    <input id="search" type="search" placeholder="Find a rule or function" list="names" autocomplete="off">
+    <datalist id="names"></datalist>
+    <button id="png" type="button">Save PNG</button>
+  </div>
+</header>
+<main>
+  <div id="stage">
+    <canvas id="edges"></canvas>
+    <canvas id="overlay"></canvas>
+    <div id="tip" hidden></div>
+    <div id="legend" class="muted"></div>
+  </div>
+  <aside id="code" hidden>
+    <div class="code-head">
+      <div class="code-nav">
+        <button id="back" type="button" title="Back">&larr;</button>
+        <button id="forward" type="button" title="Forward">&rarr;</button>
+        <b id="code-name"></b>
+        <button id="close" type="button" title="Close">&times;</button>
+      </div>
+      <div id="code-meta" class="muted"></div>
+      <div id="code-callers" class="links caller"></div>
+      <div id="code-callees" class="links callee"></div>
+    </div>
+    <div id="code-body"></div>
+  </aside>
+</main>
+<section id="ranking">
+  <div class="ranking-head">
+    <h2>PageRank</h2>
+    <p class="muted">Each declaration passes its rank on to what it calls, so what the most of the model rests on comes first. Ranks are computed over the whole model, model code included. Click a row to show it in the graph and its code.</p>
+    <label>Group
+      <select id="rank-group">
+        <option value="">all</option>
+        <option value="unreached">not reached from any entry</option>
+      </select>
+    </label>
+    <label>Show
+      <select id="limit">
+        <option value="50">50</option>
+        <option value="200" selected>200</option>
+        <option value="all">all</option>
+      </select>
+    </label>
+  </div>
+  <table>
+    <thead><tr><th class="num">#</th><th>Name</th><th>Kind</th><th>Where</th><th>&sect;</th><th class="num">PageRank</th><th class="num">Depth</th><th class="num">Called by</th><th class="num">Calls</th></tr></thead>
+    <tbody id="ranking-rows"></tbody>
+  </table>
+</section>
+<script type="application/json" id="graph-data">/*FUTURUNA_GRAPH_DATA*/</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("graph-data").textContent);
+const { nodes, files, groups, edges } = data;
+const modelGroup = data.model_group ?? -1;
+const N = nodes.length;
+const TAU = Math.PI * 2;
+const START = -Math.PI / 2;
+
+const $ = (id) => document.getElementById(id);
+const stage = $("stage");
+const edgeCanvas = $("edges"), overlayCanvas = $("overlay");
+const edgeCtx = edgeCanvas.getContext("2d"), overlayCtx = overlayCanvas.getContext("2d");
+const tip = $("tip");
+const rankingRows = $("ranking-rows");
+const modelInput = $("model"), viewInput = $("view");
+const alphaInput = $("alpha"), betaInput = $("beta"), scopeInput = $("scope");
+
+$("title").textContent = "Futuruna graph \u2014 " + data.root;
+document.title = "Futuruna graph \u2014 " + data.root;
+const counts = data.counts;
+$("stats").textContent =
+  `${counts.rules} rules \u00b7 ${counts.functions} functions \u00b7 ${counts.scopes} scopes \u00b7 ${counts.values} values \u00b7 ` +
+  `${counts.edges} call links \u00b7 ${counts.files} files \u00b7 ${counts.groups} groups` +
+  (counts.shared_names ? ` \u00b7 ${counts.shared_names} names declared in several files` : "") +
+  (counts.diagnostics ? ` \u00b7 ${counts.diagnostics} files skipped` : "");
+
+const groupOf = (i) => files[nodes[i].file].group;
+const groupColor = groups.map((_, g) => g === modelGroup ? "hsl(220 8% 58%)" : `hsl(${(g * 137.508) % 360} 75% 62%)`);
+const nameIndex = new Map(nodes.map((node, i) => [node.name, i]));
+
+const callees = Array.from({ length: N }, () => []);
+const callers = Array.from({ length: N }, () => []);
+for (const [s, t] of edges) { callees[s].push(t); callers[t].push(s); }
+
+// Depth: the fewest calls from any entry (`@ entry`); -1 when no entry
+// reaches the declaration.
+const depth = new Int32Array(N).fill(-1);
+{
+  const queue = [];
+  nodes.forEach((node, i) => { if (node.entry) { depth[i] = 0; queue.push(i); } });
+  for (let k = 0; k < queue.length; k++) {
+    for (const t of callees[queue[k]]) if (depth[t] < 0) { depth[t] = depth[queue[k]] + 1; queue.push(t); }
+  }
+}
+const maxDepth = Math.max(0, ...depth);
+const entryCount = nodes.filter((node) => node.entry).length;
+const unreachedCount = depth.filter((d) => d < 0).length;
+if (entryCount === 0) viewInput.querySelector("option[value=depth]").disabled = true;
+
+// The model group (helpers, metadata) starts hidden, so the circle and the
+// ranking show the law; the checkbox brings it back.
+if (modelGroup >= 0) {
+  $("model-label").hidden = false;
+  $("model-text").textContent = `Model code (${nodes.filter((_, i) => groupOf(i) === modelGroup).length})`;
+}
+const depthView = () => viewInput.value === "depth";
+const isShown = (i) => (modelInput.checked || groupOf(i) !== modelGroup) && (!depthView() || depth[i] >= 0);
+
+$("names").append(...nodes.map((node) => new Option(node.name)));
+
+// Angles of the shown nodes: they arrive ordered by group, file and source
+// line; a gap separates groups. Hidden nodes have no angle.
+let order = [], step = 0, groupSpan, fileSpan;
+const angle = new Float64Array(N);
+function span(count, keyOf) {
+  const first = new Float64Array(count).fill(NaN), last = new Float64Array(count).fill(NaN);
+  for (const i of order) {
+    const k = keyOf(i);
+    if (Number.isNaN(first[k])) first[k] = angle[i];
+    last[k] = angle[i];
+  }
+  return { first, last, mid: first.map((f, k) => (f + last[k]) / 2) };
+}
+function arrange() {
+  order = [];
+  for (let i = 0; i < N; i++) if (isShown(i)) order.push(i);
+  const groupCount = new Set(order.map(groupOf)).size;
+  const gapShare = groupCount > 1 ? Math.min(0.15, groupCount * 0.004) : 0;
+  const gap = groupCount > 1 ? (TAU * gapShare) / groupCount : 0;
+  step = (TAU * (1 - gapShare)) / Math.max(order.length, 1);
+  angle.fill(NaN);
+  let a = START + gap / 2;
+  order.forEach((i, k) => {
+    if (k > 0 && groupOf(i) !== groupOf(order[k - 1])) a += gap;
+    angle[i] = a + step / 2;
+    a += step;
+  });
+  groupSpan = span(groups.length, groupOf);
+  fileSpan = span(files.length, (i) => nodes[i].file);
+}
+
+let W = 0, H = 0, dpr = 1, cx = 0, cy = 0, R = 0;
+let leafX, leafY, fileX, fileY, groupX, groupY;
+// Fewer links on screen draw brighter, so a filter keeps the picture legible;
+// the opacity slider scales that.
+const baseAlpha = (shownCount) => Math.min(0.6, Math.max(0.01, 6 / Math.sqrt(Math.max(shownCount, 1))));
+// In the depth view an entry sits on the rim and the deepest declarations
+// near the centre.
+const depthRadius = (d) => R * (1 - 0.9 * (d / Math.max(maxDepth, 1)));
+
+function positions(radiusOf, angles) {
+  const x = new Float64Array(angles.length), y = new Float64Array(angles.length);
+  angles.forEach((a, k) => { const r = radiusOf(k); x[k] = cx + r * Math.cos(a); y[k] = cy + r * Math.sin(a); });
+  return [x, y];
+}
+
+function layout() {
+  dpr = window.devicePixelRatio || 1;
+  W = stage.clientWidth; H = stage.clientHeight;
+  for (const canvas of [edgeCanvas, overlayCanvas]) {
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  }
+  const size = Math.min(W, H);
+  R = Math.max(40, size / 2 - Math.min(170, size * 0.2));
+  cx = W / 2; cy = H / 2;
+  [leafX, leafY] = positions(depthView() ? (i) => depthRadius(depth[i]) : () => R, angle);
+  [fileX, fileY] = positions(() => R * 0.74, fileSpan.mid);
+  [groupX, groupY] = positions(() => R * 0.42, groupSpan.mid);
+}
+
+// The control points of the link s -> t in the law view: up the tree to the
+// lowest common ancestor and down again.
+function controlPoints(s, t) {
+  const fs = nodes[s].file, ft = nodes[t].file;
+  const gs = files[fs].group, gt = files[ft].group;
+  const xs = [leafX[s]], ys = [leafY[s]];
+  if (fs === ft) { xs.push(fileX[fs]); ys.push(fileY[fs]); }
+  else if (gs === gt) { xs.push(fileX[fs], groupX[gs], fileX[ft]); ys.push(fileY[fs], groupY[gs], fileY[ft]); }
+  else { xs.push(fileX[fs], groupX[gs], cx, groupX[gt], fileX[ft]); ys.push(fileY[fs], groupY[gs], cy, groupY[gt], fileY[ft]); }
+  xs.push(leafX[t]); ys.push(leafY[t]);
+  return [xs, ys];
+}
+
+// The link s -> t. Law view: d3's curveBundle (control points straightened
+// by beta, then a uniform cubic B-spline). Depth view: one curve bowed
+// towards the centre by beta.
+function link(path, s, t, beta) {
+  if (depthView()) {
+    const mx = (leafX[s] + leafX[t]) / 2, my = (leafY[s] + leafY[t]) / 2;
+    path.moveTo(leafX[s], leafY[s]);
+    path.quadraticCurveTo(mx + (cx - mx) * beta * 0.6, my + (cy - my) * beta * 0.6, leafX[t], leafY[t]);
+    return;
+  }
+  const [xs, ys] = controlPoints(s, t);
+  const n = xs.length - 1, x0 = xs[0], y0 = ys[0], dx = xs[n] - x0, dy = ys[n] - y0;
+  let p = 0, ax = 0, ay = 0, bx = 0, by = 0;
+  const curve = (x, y) => path.bezierCurveTo((2 * ax + bx) / 3, (2 * ay + by) / 3, (ax + 2 * bx) / 3, (ay + 2 * by) / 3, (ax + 4 * bx + x) / 6, (ay + 4 * by + y) / 6);
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const x = beta * xs[i] + (1 - beta) * (x0 + u * dx);
+    const y = beta * ys[i] + (1 - beta) * (y0 + u * dy);
+    if (p === 0) { p = 1; path.moveTo(x, y); }
+    else if (p === 1) { p = 2; }
+    else { if (p === 2) { p = 3; path.lineTo((5 * ax + bx) / 6, (5 * ay + by) / 6); } curve(x, y); }
+    ax = bx; bx = x; ay = by; by = y;
+  }
+  if (p === 3) curve(bx, by);
+  if (p >= 2) path.lineTo(bx, by);
+}
+
+function linkShown(s, t) {
+  if (!isShown(s) || !isShown(t)) return false;
+  const fs = nodes[s].file, ft = nodes[t].file;
+  switch (scopeInput.value) {
+    case "file": return fs !== ft;
+    case "group": return files[fs].group !== files[ft].group;
+    default: return true;
+  }
+}
+
+function rimText(ctx, text, a, radius, color, font) {
+  const flip = Math.cos(a) < 0;
+  ctx.save();
+  ctx.translate(cx + radius * Math.cos(a), cy + radius * Math.sin(a));
+  ctx.rotate(flip ? a + Math.PI : a);
+  ctx.textAlign = flip ? "right" : "left";
+  ctx.textBaseline = "middle";
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
+// A node's name next to it: on the rim in the law view and for entries,
+// beside its dot inside the circle.
+function nodeText(ctx, i, color, font) {
+  if (!depthView() || depth[i] === 0) { rimText(ctx, nodes[i].name, angle[i], R + 12, color, font); return; }
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = leafX[i] < cx ? "right" : "left";
+  ctx.fillText(nodes[i].name, leafX[i] + (leafX[i] < cx ? -6 : 6), leafY[i]);
+}
+
+function draw() {
+  const ctx = edgeCtx, beta = Number(betaInput.value);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#0b0d12";
+  ctx.fillRect(0, 0, W, H);
+
+  if (depthView()) {
+    ctx.strokeStyle = "#1a1f2b";
+    ctx.lineWidth = 1;
+    ctx.fillStyle = "#4b5263";
+    ctx.font = "10px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    for (let d = 0; d <= maxDepth; d++) {
+      ctx.beginPath(); ctx.arc(cx, cy, depthRadius(d), 0, TAU); ctx.stroke();
+      if (d % 5 === 0) ctx.fillText(String(d), cx, cy - depthRadius(d) - 3);
+    }
+  }
+
+  // One stroke per link, so overlapping links add up under "lighter".
+  ctx.globalCompositeOperation = "lighter";
+  let shownCount = 0;
+  for (const [s, t] of edges) if (linkShown(s, t)) shownCount++;
+  ctx.globalAlpha = Math.min(1, baseAlpha(shownCount) * Number(alphaInput.value));
+  ctx.lineWidth = 0.8;
+  let color = -1;
+  for (const [s, t] of edges) {
+    if (!linkShown(s, t)) continue;
+    const g = groupOf(s);
+    if (g !== color) { color = g; ctx.strokeStyle = groupColor[g]; }
+    ctx.beginPath();
+    link(ctx, s, t, beta);
+    ctx.stroke();
+  }
+
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+  if (depthView()) {
+    for (const i of order) {
+      ctx.fillStyle = groupColor[groupOf(i)];
+      const size = depth[i] === 0 ? 4 : 1.6;
+      ctx.fillRect(leafX[i] - size / 2, leafY[i] - size / 2, size, size);
+    }
+    for (const i of order) if (depth[i] === 0) nodeText(ctx, i, groupColor[groupOf(i)], "11px system-ui, sans-serif");
+    return;
+  }
+  ctx.lineWidth = Math.max(0.6, Math.min(2, (TAU * R) / Math.max(order.length, 1) * 0.8));
+  const ticks = groups.map(() => new Path2D());
+  for (const i of order) {
+    const c = Math.cos(angle[i]), s = Math.sin(angle[i]);
+    ticks[groupOf(i)].moveTo(cx + (R + 3) * c, cy + (R + 3) * s);
+    ticks[groupOf(i)].lineTo(cx + (R + 9) * c, cy + (R + 9) * s);
+  }
+  ticks.forEach((tick, g) => { ctx.strokeStyle = groupColor[g]; ctx.stroke(tick); });
+  groups.forEach((name, g) => {
+    const arc = (groupSpan.last[g] - groupSpan.first[g] + step) * R;
+    if (Number.isNaN(arc) || arc < 9) return;
+    const label = name.length > 26 ? name.slice(0, 25) + "\u2026" : name;
+    rimText(ctx, label, groupSpan.mid[g], R + 15, groupColor[g], "11px system-ui, sans-serif");
+  });
+}
+
+function describeView() {
+  $("legend").textContent = depthView()
+    ? `Rim: the ${entryCount} entries (@ entry). Inwards: the fewest calls from an entry, up to ${maxDepth}. ` +
+      `${unreachedCount} declarations no entry reaches are not drawn; the ranking lists them.`
+    : "";
+}
+
+let hover = -1, pinned = -1;
+
+function whereOf(i) {
+  return files[nodes[i].file].path + (nodes[i].line ? ":" + nodes[i].line : "");
+}
+
+function drawOverlay() {
+  const ctx = overlayCtx, focus = pinned >= 0 ? pinned : hover;
+  markPinned();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  tip.hidden = true;
+  if (focus < 0 || !isShown(focus)) return;
+  const beta = Number(betaInput.value);
+  const shownCallers = callers[focus].filter(isShown), shownCallees = callees[focus].filter(isShown);
+  ctx.fillStyle = "#0b0d12bb";
+  ctx.fillRect(0, 0, W, H);
+  ctx.lineWidth = 1.3;
+  for (const [list, color, forward] of [[shownCallers, "#4cc9f0", false], [shownCallees, "#ffd166", true]]) {
+    const path = new Path2D();
+    for (const other of list) forward ? link(path, focus, other, beta) : link(path, other, focus, beta);
+    ctx.strokeStyle = color; ctx.globalAlpha = 0.85; ctx.stroke(path);
+  }
+  ctx.globalAlpha = 1;
+  if (shownCallers.length + shownCallees.length <= 60) {
+    for (const t of shownCallees) nodeText(ctx, t, "#ffd166", "10px system-ui, sans-serif");
+    for (const s of shownCallers) nodeText(ctx, s, "#4cc9f0", "10px system-ui, sans-serif");
+  }
+  nodeText(ctx, focus, "#ffffff", "bold 11px system-ui, sans-serif");
+  if (pinned >= 0) return;
+
+  // The tooltip, for a hovered node; a pinned one has the code view.
+  const node = nodes[focus];
+  tip.replaceChildren();
+  const line = (text, cls) => { const div = document.createElement("div"); if (cls) div.className = cls; div.textContent = text; tip.append(div); };
+  const title = document.createElement("b"); title.textContent = node.name; tip.append(title);
+  line(`${node.kind}${node.entry ? " \u00b7 entry" : ""} \u00b7 ${whereOf(focus)}`, "muted");
+  if (node.section) line("\u00a7 " + node.section, "muted");
+  const hidden = (all, shown) => all.length > shown.length ? ` (${all.length - shown.length} not drawn)` : "";
+  line(`calls ${callees[focus].length}${hidden(callees[focus], shownCallees)}`, "callee");
+  line(`called by ${callers[focus].length}${hidden(callers[focus], shownCallers)}`, "caller");
+  line("click to show its code", "muted");
+  tip.hidden = false;
+  const tx = cx + (leafX[focus] - cx) * 0.4, ty = cy + (leafY[focus] - cy) * 0.4;
+  tip.style.left = Math.min(W - tip.offsetWidth - 8, Math.max(8, tx - tip.offsetWidth / 2)) + "px";
+  tip.style.top = Math.min(H - tip.offsetHeight - 8, Math.max(8, ty - tip.offsetHeight / 2)) + "px";
+}
+
+function nodeAt(clientX, clientY) {
+  const rect = overlayCanvas.getBoundingClientRect();
+  const px = clientX - rect.left, py = clientY - rect.top;
+  if (order.length === 0) return -1;
+  if (depthView()) {
+    let best = -1, bestDistance = 64;
+    for (const i of order) {
+      const distance = (leafX[i] - px) ** 2 + (leafY[i] - py) ** 2;
+      if (distance < bestDistance) { best = i; bestDistance = distance; }
+    }
+    return best;
+  }
+  const x = px - cx, y = py - cy, r = Math.hypot(x, y);
+  if (r < R * 0.85 || r > R + 160) return -1;
+  let a = Math.atan2(y, x);
+  while (a < START) a += TAU;
+  let lo = 0, hi = order.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (angle[order[m]] < a) lo = m + 1; else hi = m; }
+  let best = lo;
+  if (lo > 0 && Math.abs(angle[order[lo - 1]] - a) < Math.abs(angle[order[lo]] - a)) best = lo - 1;
+  return Math.abs(angle[order[best]] - a) <= Math.max(step * 2, 0.01) ? order[best] : -1;
+}
+
+// ---------------------------------------------------------------------------
+// The code view: the pinned declaration's source, with every name of another
+// declaration a link to it, and back/forward through the links followed.
+
+const fileLines = [];
+const quoteLines = [];
+function linesOf(f) {
+  if (!fileLines[f]) {
+    fileLines[f] = files[f].source.split("\n");
+    // `----` lines open and close law-text blocks.
+    let inside = false;
+    quoteLines[f] = fileLines[f].map((text) => {
+      if (text.startsWith("----")) { inside = !inside; return true; }
+      return inside;
+    });
+  }
+  return fileLines[f];
+}
+
+// The law text quoted above the declaration's section, or right above it.
+function lawText(i) {
+  const node = nodes[i], lines = linesOf(node.file);
+  let at = (node.ranges[0]?.[0] ?? node.line ?? 1) - 1;
+  if (node.section) {
+    const header = `@ section ${node.section} {`;
+    for (let k = at; k >= 0 && k > at - 20000; k--) if (lines[k].startsWith(header)) { at = k; break; }
+  }
+  let k = at - 1;
+  while (k >= 0 && (lines[k].trim() === "" || lines[k].startsWith("@"))) k--;
+  if (k < 0 || !lines[k].startsWith("----")) return null;
+  const end = k;
+  k--;
+  while (k >= 0 && !lines[k].startsWith("----")) k--;
+  return k >= 0 ? lines.slice(k + 1, end).join("\n").trim() : null;
+}
+
+const TOKEN = /("(?:[^"\\]|\\.)*"?)|(--.*$)|([\p{L}_][\p{L}\p{N}_]*)|([^"\p{L}_-]+|-)/gu;
+function codeLine(f, number, self) {
+  const row = document.createElement("div");
+  row.className = "code-line";
+  const no = document.createElement("span");
+  no.className = "no"; no.textContent = number;
+  row.append(no);
+  const text = linesOf(f)[number - 1] ?? "";
+  if (quoteLines[f][number - 1]) { row.classList.add("quote"); row.append(text); return row; }
+  for (const [token, string, comment, word] of text.matchAll(TOKEN)) {
+    if (string || comment) {
+      const span = document.createElement("span");
+      span.className = string ? "str" : "comment"; span.textContent = token;
+      row.append(span);
+    } else if (word && word === nodes[self].name) {
+      const span = document.createElement("span");
+      span.className = "self"; span.textContent = token;
+      row.append(span);
+    } else if (word && nameIndex.has(word)) {
+      row.append(refLink(nameIndex.get(word), token));
+    } else {
+      row.append(token);
+    }
+  }
+  return row;
+}
+
+function refLink(i, text = nodes[i].name) {
+  const a = document.createElement("a");
+  a.className = "ref"; a.textContent = text; a.title = `${nodes[i].kind} \u00b7 ${whereOf(i)}`;
+  a.addEventListener("click", (event) => { event.preventDefault(); pin(i); });
+  return a;
+}
+
+function linkList(target, title, list) {
+  target.replaceChildren();
+  const heading = document.createElement("span");
+  heading.className = "title"; heading.textContent = `${title} (${list.length})`;
+  target.append(heading);
+  for (const i of list) { const chip = refLink(i); chip.classList.add("chip"); target.append(chip); }
+}
+
+const MAX_CODE_LINES = 2000;
+function showCode(i) {
+  const aside = $("code");
+  if (i < 0) { aside.hidden = true; return; }
+  aside.hidden = false;
+  const node = nodes[i];
+  $("code-name").textContent = node.name;
+  const meta = $("code-meta");
+  meta.textContent = `${node.kind} \u00b7 ${whereOf(i)}${node.section ? " \u00b7 \u00a7 " + node.section : ""} \u00b7 ` +
+    (depth[i] >= 0 ? `depth ${depth[i]} from an entry` : "no entry reaches it");
+  if (node.entry) { const badge = document.createElement("span"); badge.className = "badge"; badge.textContent = "entry"; meta.append(badge); }
+  linkList($("code-callers"), "called by", callers[i]);
+  linkList($("code-callees"), "calls", callees[i]);
+
+  const body = $("code-body");
+  body.replaceChildren();
+  const law = lawText(i);
+  if (law) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Law text";
+    const pre = document.createElement("pre");
+    pre.textContent = law;
+    details.append(summary, pre);
+    body.append(details);
+  }
+  let shown = 0;
+  node.ranges.forEach(([first, last], k) => {
+    if (k > 0) { const gap = document.createElement("div"); gap.className = "code-gap"; gap.textContent = "\u22ef"; body.append(gap); }
+    for (let line = first; line <= last && shown < MAX_CODE_LINES; line++, shown++) body.append(codeLine(node.file, line, i));
+  });
+  if (shown >= MAX_CODE_LINES) { const more = document.createElement("div"); more.className = "code-gap"; more.textContent = `\u22ef only the first ${MAX_CODE_LINES} lines are shown`; body.append(more); }
+  body.scrollTop = 0;
+  $("back").disabled = trail.at <= 0;
+  $("forward").disabled = trail.at >= trail.list.length - 1;
+}
+
+// The declarations visited, for back and forward.
+const trail = { list: [], at: -1 };
+
+// ---------------------------------------------------------------------------
+// The PageRank listing: highest first, ties by name.
+const ranked = nodes.map((_, i) => i).sort((a, b) => nodes[b].pagerank - nodes[a].pagerank || nodes[a].name.localeCompare(nodes[b].name));
+function renderRanking() {
+  const limit = $("limit").value === "all" ? N : Number($("limit").value);
+  const group = $("rank-group").value;
+  const cell = (row, text, cls) => { const td = row.insertCell(); if (cls) td.className = cls; td.textContent = text; return td; };
+  rankingRows.replaceChildren();
+  // The ranking ignores the view; only the model checkbox narrows "all", and
+  // choosing a group lists it even while it is hidden from the circle.
+  const wanted = group === "" ? (i) => modelInput.checked || groupOf(i) !== modelGroup
+    : group === "unreached" ? (i) => depth[i] < 0
+    : (i) => groupOf(i) === Number(group);
+  const listed = ranked.filter(wanted).slice(0, limit);
+  // Bars are relative to the first row listed, so a group's ranking reads on its own.
+  const topRank = listed.length ? nodes[listed[0]].pagerank : 1;
+  listed.forEach((i, position) => {
+    const node = nodes[i], row = rankingRows.insertRow();
+    row.dataset.node = i;
+    cell(row, position + 1, "num");
+    const name = cell(row, node.name, "name");
+    const swatch = document.createElement("span");
+    swatch.className = "swatch"; swatch.style.background = groupColor[groupOf(i)];
+    name.prepend(swatch);
+    cell(row, node.entry ? `${node.kind} (entry)` : node.kind);
+    cell(row, whereOf(i), "where");
+    cell(row, node.section ?? "", "section");
+    const score = cell(row, (node.pagerank * 100).toFixed(3) + " %", "num");
+    const bar = document.createElement("span");
+    bar.className = "bar"; bar.style.width = Math.max(1, (60 * node.pagerank) / topRank) + "px";
+    score.append(bar);
+    cell(row, depth[i] >= 0 ? depth[i] : "\u2014", "num");
+    cell(row, callers[i].length, "num");
+    cell(row, callees[i].length, "num");
+  });
+  markPinned();
+}
+function markPinned() {
+  for (const row of rankingRows.rows) row.classList.toggle("pinned", Number(row.dataset.node) === pinned);
+}
+
+// ---------------------------------------------------------------------------
+
+function refresh() { arrange(); describeView(); layout(); draw(); renderRanking(); drawOverlay(); }
+
+// Pin `i` (-1 unpins): highlight it, show its code, and unless `record` is
+// false add it to the trail. A node the view hides brings back what hides it.
+function pin(i, record = true) {
+  let reveal = false;
+  if (i >= 0 && !isShown(i)) {
+    if (groupOf(i) === modelGroup && !modelInput.checked) { modelInput.checked = true; reveal = true; }
+    if (depthView() && depth[i] < 0) { viewInput.value = "groups"; reveal = true; }
+  }
+  if (i >= 0 && record) {
+    trail.list.splice(trail.at + 1);
+    trail.list.push(i);
+    trail.at = trail.list.length - 1;
+  }
+  const panelWas = !$("code").hidden;
+  pinned = i;
+  showCode(i);
+  // Opening or closing the code view resizes the circle.
+  if (reveal || panelWas !== !$("code").hidden) refresh();
+  else drawOverlay();
+}
+
+overlayCanvas.addEventListener("pointermove", (event) => {
+  const found = nodeAt(event.clientX, event.clientY);
+  if (found !== hover) { hover = found; if (pinned < 0) drawOverlay(); }
+  overlayCanvas.style.cursor = found >= 0 ? "pointer" : "default";
+});
+overlayCanvas.addEventListener("pointerleave", () => { hover = -1; if (pinned < 0) drawOverlay(); });
+overlayCanvas.addEventListener("click", (event) => {
+  const found = nodeAt(event.clientX, event.clientY);
+  if (found >= 0 && found !== pinned) pin(found);
+});
+$("search").addEventListener("change", (event) => {
+  const query = event.target.value.trim();
+  if (!query) return;
+  let found = nameIndex.get(query) ?? -1;
+  if (found < 0) found = nodes.findIndex((node) => node.name.includes(query));
+  if (found >= 0) pin(found);
+});
+rankingRows.addEventListener("click", (event) => {
+  const row = event.target.closest("tr");
+  if (!row) return;
+  pin(Number(row.dataset.node));
+  document.querySelector("main").scrollIntoView({ behavior: "smooth" });
+});
+$("back").addEventListener("click", () => { if (trail.at > 0) pin(trail.list[--trail.at], false); });
+$("forward").addEventListener("click", () => { if (trail.at < trail.list.length - 1) pin(trail.list[++trail.at], false); });
+$("close").addEventListener("click", () => pin(-1, false));
+document.addEventListener("keydown", (event) => {
+  if (event.target.closest("input, select")) return;
+  if (event.key === "Escape") pin(-1, false);
+  else if (event.altKey && event.key === "ArrowLeft") $("back").click();
+  else if (event.altKey && event.key === "ArrowRight") $("forward").click();
+});
+for (const input of [modelInput, viewInput]) input.addEventListener("change", () => {
+  if (pinned >= 0 && !isShown(pinned)) { pinned = -1; showCode(-1); }
+  hover = -1;
+  refresh();
+});
+for (const input of [betaInput, alphaInput, scopeInput]) input.addEventListener("input", () => { draw(); drawOverlay(); });
+$("limit").addEventListener("change", renderRanking);
+$("rank-group").append(...groups.map((name, g) => new Option(name, g)));
+$("rank-group").addEventListener("change", renderRanking);
+$("png").addEventListener("click", () => {
+  const out = document.createElement("canvas");
+  out.width = edgeCanvas.width; out.height = edgeCanvas.height;
+  const ctx = out.getContext("2d");
+  ctx.drawImage(edgeCanvas, 0, 0);
+  ctx.drawImage(overlayCanvas, 0, 0);
+  out.toBlob((blob) => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "futuruna-graph.png";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+});
+let resizeFrame = 0;
+window.addEventListener("resize", () => {
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(() => { layout(); draw(); drawOverlay(); });
+});
+refresh();
+</script>
+</body>
+</html>

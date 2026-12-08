@@ -441,6 +441,19 @@
       ]
     },
     {
+      "id": "program-graph-export",
+      "kind": "tooling",
+      "name": "Rule, function, value, and call graph export with PageRank (`runa graph`)",
+      "stage": "experimental",
+      "notes": "No compatibility guarantee: the JSON schema (`futuruna.graph.v1`), the HTML page, and how files are grouped may change.",
+      "commands": [
+        "graph"
+      ],
+      "docs": [
+        "docs/feature-stages.md"
+      ]
+    },
+    {
       "id": "from-rust-transpiler",
       "kind": "tooling",
       "name": "Rust-to-Futuruna translational tooling (FRSS-v0 stable contract)",
@@ -593,6 +606,11 @@
       "name": "cases",
       "stage": "experimental",
       "surface": "exploratory-audit-tooling"
+    },
+    {
+      "name": "graph",
+      "stage": "experimental",
+      "surface": "program-graph-export"
     },
     {
       "name": "explore",
