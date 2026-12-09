@@ -2998,6 +2998,11 @@ fn md_to_html(md: &str) -> String {
 
 fn docs_markdown_for_web(md: &str) -> String {
     md.replace("(stdlib.md)", "(/docs/stdlib)")
+        .replace("(https://futuruna.com/runa-graph.png)", "(/runa-graph.png)")
+        .replace(
+            "(https://futuruna.com/graph/danish-income-tax.html)",
+            "(/graph/danish-income-tax.html)",
+        )
         .replace("(streams.md)", "(/docs/streams)")
         .replace(
             "(calculations.md)",

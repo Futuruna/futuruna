@@ -10,7 +10,7 @@ feature_stage_surfaces:
 other. It writes one HTML page that loads nothing else: open it in a browser,
 send it to a colleague, or put it on a website.
 
-![The Danish income tax model drawn by runa graph](https://futuruna.com/runa-graph.png)
+[![The Danish income tax model drawn by runa graph](https://futuruna.com/runa-graph.png)](https://futuruna.com/graph/danish-income-tax.html)
 
 The picture above is the Danish income tax model in
 `examples/danish-income-tax`: 7,493 rules, 99 functions, 392 rule scopes and
