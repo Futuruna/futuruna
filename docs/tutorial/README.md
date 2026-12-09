@@ -201,6 +201,21 @@ the incompatible equal-priority outcomes. Separate rules are never paired by
 their names: a semantic contradiction must occur within one rule identity and
 one concrete evaluation environment.
 
+## 6. See a Whole Model
+
+A real model has thousands of rules. `runa graph` draws all of them and how
+they call each other as one page you open in a browser:
+
+```bash
+runa graph examples/danish-income-tax --output graph.html
+```
+
+Click a rule to read its code and follow its calls down to the helpers it
+uses and back up to the calculations that use it. Below the picture, a
+PageRank listing names the rules the most of the model rests on. See
+[Seeing a model](https://futuruna.com/docs/graph) for the page, the grouping
+options and the JSON.
+
 ## Keep Going
 
 Use the [language reference](https://futuruna.com/docs) for exact syntax, open

@@ -160,6 +160,7 @@ runa fmt --check .         # Check formatting (CI mode)
 runa lsp                   # Start language server for editor integration
 runa audit src/main.runa   # Discover invariant gaps automatically
 runa verify src/main.runa  # Prove invariants via Z3
+runa graph src --output graph.html  # Draw every rule and its calls
 ```
 
 ## What's next?

@@ -131,6 +131,12 @@ define and validate the contract. These commands and typed calculation
 contracts are Preview. Use a spreadsheet-specific skill only when workbook
 inspection or editing is actually requested.
 
+To get the shape of an existing model before reading it, run
+`runa graph DIR --output graph.html` (Experimental; it parses and evaluates
+nothing). It draws every rule and its call links, ranks the rules by PageRank,
+and shows each rule's code with its callers and callees, and `--json` gives
+the same data. See `docs/reference/graph.md`.
+
 ### Explore a finite rule space
 
 Use ordinary Futuruna collections to turn a formal model into an explicit,

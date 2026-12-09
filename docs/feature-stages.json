@@ -450,7 +450,7 @@
         "graph"
       ],
       "docs": [
-        "docs/feature-stages.md"
+        "docs/reference/graph.md"
       ]
     },
     {
@@ -766,6 +766,13 @@
         "answer",
         "typescript-sdk",
         "annotations"
+      ]
+    },
+    {
+      "path": "docs/reference/graph.md",
+      "stage": "experimental",
+      "surfaces": [
+        "program-graph-export"
       ]
     },
     {

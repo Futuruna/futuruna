@@ -43,8 +43,9 @@ difference or compiled build failure.
 | [rust-compatibility.md](rust-compatibility.md) | Stable pure/core Rust codegen behavior, type mapping, build modes, and stable `runa lib` Rust interop contract | Mixed |
 | [style.md](style.md) | Style, legal modeling, and audit workflow guidance | Preview |
 | [calculations.md](calculations.md) | Typed calculation contracts and JSON, TOML, and XLSX workflows | Preview |
+| [graph.md](graph.md) | `runa graph`: a page of every rule and its calls, a PageRank listing and a code view | Experimental |
 
-Start with **basics.md** for syntax fundamentals, then **runes.md** for the full language. Use **stdlib.md** as a lookup reference. Consult **streams.md** and **rust-compatibility.md** when working with reactive/stateful code, pure/core Rust codegen behavior, or Rust interop. Use **calculations.md** to expose a typed rule as a human- or machine-filled calculation.
+Start with **basics.md** for syntax fundamentals, then **runes.md** for the full language. Use **stdlib.md** as a lookup reference. Consult **streams.md** and **rust-compatibility.md** when working with reactive/stateful code, pure/core Rust codegen behavior, or Rust interop. Use **calculations.md** to expose a typed rule as a human- or machine-filled calculation, and **graph.md** to see a whole model and follow its rules through their calls.
 
 To search across an encoded rule model, work through
 [Exploring Law with Futuruna](../../examples/danish-income-tax/exploration-workbook.md).

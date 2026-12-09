@@ -25,17 +25,18 @@ Contact: research@futuruna.com
 - [Rust compatibility](https://futuruna.com/docs/rust): Read the maintained Rust interoperability and code-generation contract.
 - [Modeling style](https://raw.githubusercontent.com/Futuruna/futuruna/main/docs/reference/style.md): Learn to keep source-backed rules, facts, assumptions, interpretations, and unknowns separate.
 - [Typed calculations](https://raw.githubusercontent.com/Futuruna/futuruna/main/docs/reference/calculations.md): Turn a typed rule model into structured inputs, interview questions, workbooks, and deterministic results.
+- [Seeing a model with runa graph](https://futuruna.com/docs/graph): Draw every rule of a model and its calls as one page, rank the rules by PageRank, and follow a rule through its code.
 
 ## For AIs
 
-- [Running untrusted models](https://futuruna.com/ai-setup.md#running-untrusted-models): `runa FILE.runa`, `run` and `test` execute the model; `build`, `run`, `wasm` and `check --build-deps` build its `@ depend` crates; `add` and `fetch` download Git dependencies. `check`, `emit`, `lib`, `audit`, `call` and `explore` evaluate without effects; `check --frontend`, `fmt`, `meta`, `verify`, `schema`, `template` and `lsp` evaluate nothing.
+- [Running untrusted models](https://futuruna.com/ai-setup.md#running-untrusted-models): `runa FILE.runa`, `run` and `test` execute the model; `build`, `run`, `wasm` and `check --build-deps` build its `@ depend` crates; `add` and `fetch` download Git dependencies. `check`, `emit`, `lib`, `audit`, `call` and `explore` evaluate without effects; `check --frontend`, `fmt`, `meta`, `verify`, `schema`, `template`, `graph` and `lsp` evaluate nothing.
 - [Common mistakes from other languages](https://raw.githubusercontent.com/Futuruna/futuruna/main/docs/reference/common-mistakes.md): Check comparisons, comments, partial rules, exception labels, effects, interpolation, integer units, and validation commands before adapting unfamiliar syntax.
 - [Futuruna skill](https://raw.githubusercontent.com/Futuruna/futuruna/main/.agents/skills/futuruna/SKILL.md): Use the maintained workflow for learning, writing, checking, and explaining Futuruna.
 - [Learning path](https://raw.githubusercontent.com/Futuruna/futuruna/main/.agents/skills/futuruna/references/learning-path.md): Learn the seven front runes through one small working program at a time.
 
 ## Common Mistakes
 
-- Install the verified v0.6.0 GitHub release binary, or `cargo install --git https://github.com/Futuruna/futuruna --tag v0.6.0 --locked futuruna`. Use `cargo install futuruna` only when crates.io lists the current version.
+- Install the verified v0.9.0 GitHub release binary, or `cargo install --git https://github.com/Futuruna/futuruna --tag v0.9.0 --locked futuruna`. Use `cargo install futuruna` only when crates.io lists the current version.
 - Bind with `= name = value`; compare with `==`, also in `under` guards. Comments are `--`; `#` declares a type.
 - Print with `@ print(value)`; `@ println` and `@ log` do not exist.
 - `parse_int`, `parse_float`, `read_file`, `json_parse`, `http_get` and `http_post` return `Result`: match on `Ok`/`Err`, or write `= n <- parse_int(text)` inside a function returning `Result`. `parse_int("42") + 1` is a type error.
@@ -60,6 +61,7 @@ Contact: research@futuruna.com
 
 - [The Philosophy of Futuruna](https://futuruna.com/research/philosophy): Read the deeper argument for partitioned syntax.
 - [Danish personal income tax](https://futuruna.com/research/personskatteloven): Explore the Danish Income Tax Law encoded in Futuruna and audit your own Annual Tax Report.
+- [The Danish income tax as a graph](https://futuruna.com/graph/danish-income-tax.html): See all 7,493 rules of the Danish income tax model and their 13,128 call links, ranked by PageRank, with every rule's code one click away.
 - [Jeg fandt 490 tilfælde, hvor én ekstra krone gjorde dig fattigere](https://futuruna.com/research/income-cliffs): Read the Danish article about a short Futuruna search in which all 490 tested profile-boundary combinations leave less after tax when annual income rises by one krone.
 - [Danish Constitution](https://futuruna.com/research/danish-constitution): Explore the Danish Constitution encoded in Futuruna.
 - [Danish Constitution audit](https://raw.githubusercontent.com/Futuruna/futuruna/main/examples/danish-constitution/grundlov.audit.runa): Read the executable audit of the encoded Danish Constitution.

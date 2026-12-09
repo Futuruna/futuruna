@@ -6,7 +6,7 @@
 
 Write laws, contracts, and policies you can run, test, and audit.
 
-[Version 0.6.0](Cargo.toml) · [futuruna.com](https://futuruna.com) ·
+[Version 0.9.0](Cargo.toml) · [futuruna.com](https://futuruna.com) ·
 [MIT License](LICENSE)
 
 ## What Futuruna does
@@ -36,7 +36,7 @@ Give the AI this instruction:
 The guide helps your AI install Futuruna locally, verify the download, and run a
 working example. If no verified release binary exists for your computer, the AI
 installs the tagged release with
-`cargo install --git https://github.com/Futuruna/futuruna --tag v0.6.0 --locked futuruna`
+`cargo install --git https://github.com/Futuruna/futuruna --tag v0.9.0 --locked futuruna`
 or builds Futuruna there instead.
 
 ## The seven runes
@@ -70,6 +70,21 @@ person with at least two children pays 20%.
 
 @ print(show(tax_due(parent))) -- 100000
 ```
+
+## See a whole model
+
+`runa graph` draws every rule of a model and how the rules call each other
+as one page you open in a browser. Click a rule to read its code and follow
+its calls; a PageRank listing names the rules the most of the model rests on.
+
+```bash
+runa graph examples/danish-income-tax --output graph.html
+```
+
+[![The Danish income tax model drawn by runa graph](https://futuruna.com/runa-graph.png)](https://futuruna.com/graph/danish-income-tax.html)
+
+[Explore the Danish income tax model](https://futuruna.com/graph/danish-income-tax.html)
+· [How to read the page](https://futuruna.com/docs/graph)
 
 ## Learn and explore
 
