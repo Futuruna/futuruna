@@ -1383,6 +1383,14 @@ section {
     color: var(--text-primary);
 }
 
+.docs-rendered img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto 1.25rem;
+    border-radius: var(--radius);
+}
+
 .docs-rendered table {
     width: 100%;
     border-collapse: collapse;

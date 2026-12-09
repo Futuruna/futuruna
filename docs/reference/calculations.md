@@ -1485,11 +1485,11 @@ one `zod`. Every Futuruna release also attaches it, packed, as
 
 The package that holds a generated SDK (the model package) depends on the
 runtime as on any package, at the version of the `runa` that generated the
-SDK; the SDK carries no copy of it. Either from the release, here 0.6.0:
+SDK; the SDK carries no copy of it. Either from the release, here 0.9.0:
 
 ```json
 "dependencies": {
-  "@futuruna/runtime": "https://github.com/Futuruna/futuruna/releases/download/v0.6.0/futuruna-runtime-0.6.0.tgz",
+  "@futuruna/runtime": "https://github.com/Futuruna/futuruna/releases/download/v0.9.0/futuruna-runtime-0.9.0.tgz",
   "zod": "^4.0.0"
 }
 ```
@@ -1499,10 +1499,10 @@ or vendored, from the `runa` that generates the SDK:
 ```sh
 runa sdk runtime --out build/runtime
 mkdir -p vendor && npm pack ./build/runtime --pack-destination vendor
-npm install ./vendor/futuruna-runtime-0.6.0.tgz
+npm install ./vendor/futuruna-runtime-0.9.0.tgz
 ```
 
-which records `"@futuruna/runtime": "file:vendor/futuruna-runtime-0.6.0.tgz"`.
+which records `"@futuruna/runtime": "file:vendor/futuruna-runtime-0.9.0.tgz"`.
 Check the tarball in with the SDK, so that building the model package needs
 neither the network nor `runa`.
 

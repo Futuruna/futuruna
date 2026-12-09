@@ -53,6 +53,8 @@ enum Route {
         DocsStreams {},
         #[route("/docs/rust")]
         DocsRust {},
+        #[route("/docs/graph")]
+        DocsGraph {},
         #[route("/docs/tutorial")]
         DocsTutorial {},
         #[route("/why")]
@@ -2927,6 +2929,7 @@ const DOC_RUNES: &str = include_str!("../../docs/reference/runes.md");
 const DOC_STDLIB: &str = include_str!("../../docs/reference/stdlib.md");
 const DOC_STREAMS: &str = include_str!("../../docs/reference/streams.md");
 const DOC_RUST: &str = include_str!("../../docs/reference/rust-compatibility.md");
+const DOC_GRAPH: &str = include_str!("../../docs/reference/graph.md");
 const DOC_TUTORIAL: &str = include_str!("../../docs/tutorial/README.md");
 
 struct DocPage {
@@ -2973,6 +2976,13 @@ const DOC_PAGES: &[DocPage] = &[
         description: "Understand Futuruna's Rust interoperability, generated artifacts, ownership behavior, and compatibility boundaries.",
         content: DOC_RUST,
     },
+    DocPage {
+        label: "Graph",
+        path: "/docs/graph",
+        title: "Seeing a Model with runa graph — Futuruna Documentation",
+        description: "Draw every rule of a Futuruna model and its calls as one page, rank the rules by PageRank, and follow a rule through its code.",
+        content: DOC_GRAPH,
+    },
 ];
 
 fn md_to_html(md: &str) -> String {
@@ -2988,6 +2998,11 @@ fn md_to_html(md: &str) -> String {
 
 fn docs_markdown_for_web(md: &str) -> String {
     md.replace("(stdlib.md)", "(/docs/stdlib)")
+        .replace("(https://futuruna.com/runa-graph.png)", "(/runa-graph.png)")
+        .replace(
+            "(https://futuruna.com/graph/danish-income-tax.html)",
+            "(/graph/danish-income-tax.html)",
+        )
         .replace("(streams.md)", "(/docs/streams)")
         .replace(
             "(calculations.md)",
@@ -3032,6 +3047,11 @@ fn DocsRust() -> Element {
     docs_page(4)
 }
 
+#[component]
+fn DocsGraph() -> Element {
+    docs_page(5)
+}
+
 fn docs_page(active_doc: usize) -> Element {
     let page = &DOC_PAGES[active_doc];
     let markdown = docs_markdown_for_web(page.content);
@@ -3050,7 +3070,7 @@ fn docs_page(active_doc: usize) -> Element {
                 a { class: "docs-sidebar-link", href: "/docs/tutorial", "Tutorial" }
                 hr { class: "docs-sidebar-divider" }
                 h3 { class: "docs-sidebar-title", "Reference" }
-                span { class: "docs-version", "v0.6.0" }
+                span { class: "docs-version", "v0.9.0" }
                 for (i, page) in DOC_PAGES.iter().enumerate() {
                     a {
                         class: if active_doc == i { "docs-sidebar-link active" } else { "docs-sidebar-link" },
@@ -3427,6 +3447,16 @@ fn ResearchIndex() -> Element {
                          og audits der kan finde hårde skatteforhold."
                     }
                     span { class: "research-card-meta", "Skatteret \u{00B7} Dansk \u{00B7} Projektstatus" }
+                }
+                a { class: "research-card", href: "/graph/danish-income-tax.html",
+                    div { class: "research-card-rune rune-pipe", "|" }
+                    h2 { class: "research-card-title", "The Danish income tax as a graph" }
+                    p { class: "research-card-desc",
+                        "All 7,493 rules of the Danish income tax model and their \
+                         13,128 call links on one page, drawn by runa graph. Ranked \
+                         by PageRank, with every rule's code and law text one click away."
+                    }
+                    span { class: "research-card-meta", "Danish tax \u{00B7} runa graph \u{00B7} Interactive" }
                 }
                 a { class: "research-card", href: "/research/income-cliffs",
                     div { class: "research-card-rune rune-question", "?" }

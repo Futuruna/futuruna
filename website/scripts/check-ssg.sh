@@ -20,6 +20,7 @@ pages=(
   "docs/stdlib.html^https://futuruna.com/docs/stdlib^Standard Library — Futuruna Documentation^<h1>Standard Library</h1>"
   "docs/streams.html^https://futuruna.com/docs/streams^Reactive Streams — Futuruna Documentation^<h1>Reactive Streams</h1>"
   "docs/rust.html^https://futuruna.com/docs/rust^Rust Compatibility — Futuruna Documentation^<h1>Rust Compatibility</h1>"
+  "docs/graph.html^https://futuruna.com/docs/graph^Seeing a Model with runa graph — Futuruna Documentation^<h1>Seeing a Model with <code>runa graph</code></h1>"
   "docs/tutorial.html^https://futuruna.com/docs/tutorial^Tutorial — Futuruna Programming Language^<h1>Build a Rule-Driven Tax Program</h1>"
   "research.html^https://futuruna.com/research^Research — Futuruna Programming Language^<h1 class=\"research-title\">Research</h1>"
   "research/philosophy.html^https://futuruna.com/research/philosophy^Philosophy of Futuruna — Partitioned Syntax^<h1>Philosophy of Futuruna</h1>"
@@ -205,12 +206,18 @@ grep -Fq '<tr><td>150–199,99 kr.</td><td>229</td></tr>' "$income_cliffs_file" 
   exit 1
 }
 
-for public_asset in robots.txt llms.txt ai-setup.md codemeta.json _headers favicon.ico favicon.png apple-touch-icon.png; do
+for public_asset in robots.txt llms.txt ai-setup.md codemeta.json _headers favicon.ico favicon.png apple-touch-icon.png runa-graph.png; do
   test -s "$output_dir/$public_asset" || {
     echo "missing public discovery asset: $public_asset" >&2
     exit 1
   }
 done
+
+graph_demo="$output_dir/graph/danish-income-tax.html"
+grep -Fq '"schema":"futuruna.graph.v1"' "$graph_demo" || {
+  echo "missing or empty runa graph page: graph/danish-income-tax.html" >&2
+  exit 1
+}
 
 social_image_tag="$({ grep -Eo '<meta[^>]+property="og:image"[^>]*>' "$output_dir/index.html" || true; })"
 social_image_url="$(sed -n 's/.*content="\([^"]*\)".*/\1/p' <<< "$social_image_tag")"
