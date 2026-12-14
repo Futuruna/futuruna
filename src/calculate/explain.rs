@@ -1136,6 +1136,19 @@ impl CaseRenderer<'_> {
                     if with_text {
                         cited.insert("text".into(), JsonValue::from(paragraph.text.clone()));
                     }
+                    if let Some(words) = &paragraph.words {
+                        cited.insert("words".into(), JsonValue::from(words.words.clone()));
+                        cited.insert(
+                            "marks".into(),
+                            JsonValue::Array(
+                                paragraph
+                                    .marks
+                                    .iter()
+                                    .map(|mark| serde_json::json!({ "start": mark.start, "end": mark.end }))
+                                    .collect(),
+                            ),
+                        );
+                    }
                     JsonValue::Object(cited)
                 })
                 .collect();
@@ -1392,10 +1405,21 @@ pub fn explanation_json_schema(contract: &CalculationContract) -> JsonValue {
     });
     let paragraph = |with_text: bool| {
         let mut properties = serde_json::json!({
-            "paragraph": { "type": "string", "description": "The cited paragraph, as `§ 9, stk. 3`." },
+            "paragraph": { "type": "string", "description": "The cited paragraph, as `§ 9, stk. 3`; for cited words, the smallest passage holding them (its sentence when the quote has sentences)." },
             "source": { "type": "string", "description": "The file of the quoted document it was found in." },
             "act": act_json_schema(),
-            "as_amended_by": amendment
+            "as_amended_by": amendment,
+            "words": { "type": "string", "description": "The words the citation names, as written." },
+            "marks": {
+                "type": "array",
+                "description": "Where the cited words stand in the section's `quote`, in UTF-16 code units.",
+                "items": {
+                    "type": "object",
+                    "required": ["start", "end"],
+                    "additionalProperties": false,
+                    "properties": { "start": { "type": "integer" }, "end": { "type": "integer" } }
+                }
+            }
         });
         let mut required = vec!["paragraph"];
         if with_text {

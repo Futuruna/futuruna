@@ -1,0 +1,135 @@
+{
+  "$futuruna": {
+    "schema": "futuruna.entry.output.v1",
+    "schema_hash": "62087407acd7bd3d369d71ea37218f0be4ff3dda939e53113fa9dbef096be616",
+    "entry": "explain_cited_words"
+  },
+  "results": [
+    {
+      "case_id": "open",
+      "result": 600,
+      "explanation": {
+        "sections": {
+          "deposits": {
+            "attachments": [],
+            "documents": [
+              {
+                "binding": "law",
+                "file": "sources/law.txt",
+                "role": null
+              }
+            ],
+            "location": "tests/expect/run/explain/explain_cited_words.runa:14",
+            "quote": "[sources/law.txt]\n\n§ 1. Der kan indskydes op til 1000.\n\n§ 2. Lukkes kontoen, kan der ikke indskydes.",
+            "sources": [
+              "sources/law.txt"
+            ]
+          }
+        },
+        "values": {
+          "": {
+            "by": {
+              "$variant": "Rule",
+              "clause": "default",
+              "location": "tests/expect/run/explain/explain_cited_words.runa:31",
+              "rule": "explain_cited_words"
+            },
+            "from": [
+              {
+                "$variant": "Rule",
+                "clause": "default",
+                "location": "tests/expect/run/explain/explain_cited_words.runa:24",
+                "paragraphs": [
+                  {
+                    "act": {
+                      "identifier": "LOV nr. 2 af 01/01/2026",
+                      "title": "Lov om prøvekonti",
+                      "url": "https://example.invalid/lov/2"
+                    },
+                    "marks": [
+                      {
+                        "end": 53,
+                        "start": 42
+                      }
+                    ],
+                    "paragraph": "§ 1",
+                    "source": "sources/law.txt",
+                    "words": "op til 1000"
+                  }
+                ],
+                "rule": "room",
+                "section": "deposits",
+                "value": 600
+              }
+            ],
+            "value": 600
+          }
+        }
+      }
+    },
+    {
+      "case_id": "closed",
+      "result": 0,
+      "explanation": {
+        "sections": {
+          "deposits": {
+            "attachments": [],
+            "documents": [
+              {
+                "binding": "law",
+                "file": "sources/law.txt",
+                "role": null
+              }
+            ],
+            "location": "tests/expect/run/explain/explain_cited_words.runa:14",
+            "quote": "[sources/law.txt]\n\n§ 1. Der kan indskydes op til 1000.\n\n§ 2. Lukkes kontoen, kan der ikke indskydes.",
+            "sources": [
+              "sources/law.txt"
+            ]
+          }
+        },
+        "values": {
+          "": {
+            "by": {
+              "$variant": "Rule",
+              "clause": "default",
+              "location": "tests/expect/run/explain/explain_cited_words.runa:31",
+              "rule": "explain_cited_words"
+            },
+            "from": [
+              {
+                "$variant": "Rule",
+                "clause": "exception",
+                "exception": "closed",
+                "location": "tests/expect/run/explain/explain_cited_words.runa:26",
+                "paragraphs": [
+                  {
+                    "act": {
+                      "identifier": "LOV nr. 2 af 01/01/2026",
+                      "title": "Lov om prøvekonti",
+                      "url": "https://example.invalid/lov/2"
+                    },
+                    "marks": [
+                      {
+                        "end": 99,
+                        "start": 77
+                      }
+                    ],
+                    "paragraph": "§ 2",
+                    "source": "sources/law.txt",
+                    "words": "kan der ikke indskydes"
+                  }
+                ],
+                "rule": "room",
+                "section": "deposits",
+                "value": 0
+              }
+            ],
+            "value": 0
+          }
+        }
+      }
+    }
+  ],
+  "diagnostics": []
+}
