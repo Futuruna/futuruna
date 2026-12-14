@@ -606,7 +606,7 @@ fn paragraph_marker(line: &str) -> Option<(String, Option<u32>)> {
     let rest = line.trim_start().strip_prefix('§')?.trim_start();
     if let Some((number, after)) = rest.split_once(" Stk.") {
         if let (Some(number), Some(subsection)) = (
-            normalize_section_number(number),
+            normalize_section_number(number.trim_end_matches('.')),
             subsection_marker(&format!("Stk.{after}")),
         ) {
             return Some((number, Some(subsection)));
@@ -793,10 +793,18 @@ fn sentence_spans(text: &str) -> Vec<(String, std::ops::Range<usize>)> {
     let joined = Normalized::of(text, false);
     let mut body = joined.text.as_str();
     if let Some(rest) = body.strip_prefix('§') {
-        if let Some((_, after)) = rest.split_once(". ") {
-            body = after;
-        }
-    } else if subsection_marker(body).is_some() {
+        body = match rest.split_once(" Stk.") {
+            // `§ 29. Stk. 1. ...` (and an amending act's `§ 9 Stk. 1.`):
+            // the subsection's label follows the paragraph's.
+            Some((number, _))
+                if normalize_section_number(number.trim_end_matches('.')).is_some() =>
+            {
+                &rest[number.len() + 1..]
+            }
+            _ => rest.split_once(". ").map_or(body, |(_, after)| after),
+        };
+    }
+    if subsection_marker(body).is_some() {
         if let Some((_, after)) = body["Stk.".len()..].trim_start().split_once(". ") {
             body = after;
         }
@@ -1194,6 +1202,14 @@ impl Quote {
             };
             paragraph.lines.end = index + 1;
             if let Some(number) = subsection_marker(&line) {
+                // `§ 29.` on a line of its own, then `Stk. 1.`: one
+                // subsection, the one the paragraph's line opened.
+                if let [only] = paragraph.subsections.as_mut_slice() {
+                    if only.number == number && only.items.is_empty() {
+                        only.lines.end = index + 1;
+                        continue;
+                    }
+                }
                 paragraph.subsections.push(QuotedPart {
                     number,
                     lines: index..index + 1,
@@ -2600,6 +2616,44 @@ ITEM
             labels(&items.passages[0].passages[1].passages),
             ["§ 5, nr. 2, 1. pkt.", "§ 5, nr. 2, 2. pkt."]
         );
+    }
+
+    #[test]
+    fn a_first_subsection_label_after_the_paragraph_is_no_sentence() {
+        let stk2 = "\n\nStk. 2. Valgretsalderen er den. Ændring kan ske ved lov.";
+        // Retsinformation's layout puts `Stk. 1.` on the paragraph's line;
+        // a model may also write it on a line of its own.
+        for first in [
+            "§ 29. Stk. 1. Valgret har enhver. Det bestemmes ved lov.",
+            "§ 29.\nStk. 1. Valgret har enhver. Det bestemmes ved lov.",
+        ] {
+            let text = format!("{first}{stk2}");
+            let quote = Quote::from_parts(&[QuotePart {
+                document: Some("a"),
+                file: None,
+                identifier: None,
+                text: &text,
+            }]);
+            let paragraph = &quote.passages[0];
+            let labels: Vec<&str> = paragraph
+                .passages
+                .iter()
+                .map(|passage| passage.label.as_str())
+                .collect();
+            assert_eq!(labels, ["§ 29, stk. 1", "§ 29, stk. 2"], "{first:?}");
+            let sentences = &paragraph.passages[0].passages;
+            assert_eq!(sentences.len(), 2, "{first:?}");
+            assert_eq!(sentences[0].label, "§ 29, stk. 1, 1. pkt.");
+            assert_eq!(
+                &quote.text[sentences[0].range.clone()],
+                "Valgret har enhver."
+            );
+            let reference = &parse_citation("§ 29, stk. 1, 1. pkt.").unwrap()[0];
+            assert_eq!(
+                quote.resolve(reference).unwrap().text,
+                "Valgret har enhver."
+            );
+        }
     }
 
     #[test]

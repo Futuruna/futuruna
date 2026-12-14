@@ -6713,10 +6713,15 @@ fn print_meta_index(
 }
 
 fn scan_meta_source(source: &str, filename: &str) -> MetaIndex {
-    let source_dir = std::path::Path::new(filename)
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .map(|parent| parent.to_string_lossy().to_string());
+    // A bare `file.runa` lives in the current directory: its imports and
+    // documents resolve from `.`, as for `./file.runa`.
+    let source_dir = std::path::Path::new(filename).parent().map(|parent| {
+        if parent.as_os_str().is_empty() {
+            ".".to_string()
+        } else {
+            parent.to_string_lossy().to_string()
+        }
+    });
     scan_meta_comments_with_dir(source, source_dir)
 }
 

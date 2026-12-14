@@ -458,3 +458,20 @@ fn meta_json_reports_passages_and_the_words_citations_mark() {
         "medmindre\nvedkommende er umyndiggjort"
     );
 }
+
+#[test]
+fn a_bare_file_name_resolves_imported_metadata_from_the_current_directory() {
+    let output = Command::new(runa())
+        .args(["meta", "--json", "aggregate.runa"])
+        .current_dir(fixture_dir("meta-imports"))
+        .output()
+        .expect("run runa meta");
+    assert!(
+        output.status.success(),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let document = parse_json(&output);
+    assert_eq!(document["counts"]["diagnostics"], 0);
+    assert_eq!(document["counts"]["attachments"], 1);
+}

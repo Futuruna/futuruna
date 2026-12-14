@@ -305,7 +305,9 @@ exact words it encodes:
   citation is cited by it.
 - `runa check` finds each paragraph in the section's quotes, read the way the
   quote marks them: a line starting `§ N.` opens a paragraph, `Stk. N.` a
-  subsection, `N)` a numbered item. `§ 8 a` and `§ 8 A` are the same
+  subsection, `N)` a numbered item. `Stk. 1.` after `§ N.`, on the same line
+  (Retsinformation's layout) or the next, labels the first subsection and is
+  not a sentence. `§ 8 a` and `§ 8 A` are the same
   paragraph, shown with a capital letter (`§ 8 A`). A paragraph the quotes do not
   hold is an error that lists what they do hold.
 - **Sentences.** A subsection splits into sentences after a full stop followed
