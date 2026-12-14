@@ -167,14 +167,19 @@ citation `§ 9, stk. 4`: § 9, stk. 4 does not appear in the quote of this secti
 ```
 
 A citation outside a section, in a section that quotes no document, not
-directly above a rule clause, member or function (comments may come between),
-twice on one clause, or naming a paragraph and a part of it
+directly above a rule clause, member, function, data type or binding
+(comments may come between), twice on one item, or naming a paragraph and a
+part of it
 (`§ 13; § 13, stk. 2`) is an error too. A passage an amending act quoted in
 the section rewords is cited `as amended` and a plain citation of it is an
 error ([Citing a passage as amended](one-annotation-system.md#citing-a-passage-as-amended)).
 An explanation shows a cited paragraph's quoted lines verbatim (for a passage
 cited `as amended`, the wording in force, with `as_amended_by`); a clause
-without a citation shows its section.
+without a citation shows its section. A citation of words
+(`@ cite("medmindre vedkommende er umyndiggjort")`) is shown as the smallest
+passage holding them, its sentence when the quote splits into sentences,
+with `words` and `marks`, their offsets in the section's `quote` in UTF-16
+code units.
 
 Why an annotation: `@ cite` is read with the clause it stands above, so it
 reaches every clause form, exceptions and RuleScope members included, and it

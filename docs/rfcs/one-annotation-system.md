@@ -58,7 +58,7 @@ stands before, with typed arguments. The comment directives are removed.
 |---|---|---|
 | `@ section <name> { ... }` | top-level items (a block) | the items inside implement one passage of a source; `<name>` names the passage |
 | `@ quote(<document>)` | a `----` block, inside a section | the block is verbatim text of `<document>` |
-| `@ cite(<paragraphs>)` | a rule clause, an exception, a RuleScope member, a function | the clause implements these paragraphs of its section's quotes |
+| `@ cite(<references>)` | a rule clause, an exception, a RuleScope member, a function, a data type, a binding | the item encodes these passages, or these words, of its section's quotes |
 | `@ meta(<value>)` | any declaration, clause, member or section | attaches a typed metadata value to it |
 | `@ field(...)` | a field or a data type | interview metadata, unchanged ([Field metadata](field-metadata.md)) |
 | `@ calculate("title")` | a rule or function | a calculation entry, unchanged |
@@ -169,6 +169,18 @@ One rule is new: **a citation may not name a paragraph and a part of it.** A
 bare `§ 13` is the whole paragraph, so `@ cite(§ 13; § 13, stk. 2)` is an
 error ("`§ 13` already contains `§ 13, stk. 2`; cite `§ 13` or its parts").
 An explanation then never shows the same quoted lines twice.
+
+**Words.** A reference may also name the exact words an item encodes:
+`<passage>, "words"` searches the passage's text, `"words"` alone the
+section's whole quote, and either may end with `, N`, the occurrence
+(`@ cite("valgretsalder", 2)`). Words are a string literal compared as the
+quote check compares text, case-sensitively. On a clause, exception, member
+or function they must occur once or name their occurrence; `@ cite` may also
+stand above a data type or a binding, whose words are a term that marks
+every occurrence. Words inside a passage the citation names whole are an
+error like a paragraph and its part. `runa meta --json` reports each
+section's passage tree and each citation's marks as offsets in the section's
+text; the reference is in [Citations](../reference/style.md#citations).
 
 #### Citing a passage as amended
 

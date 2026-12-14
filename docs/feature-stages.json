@@ -402,7 +402,7 @@
       "kind": "language",
       "name": "Annotations that describe code (`@ section`, `@ quote`, `@ cite`, `@ meta`), the quote check in `runa check`, and `runa fmt --migrate`",
       "stage": "experimental",
-      "notes": "No compatibility guarantee: annotation placement rules, citation grammar (including `as amended`), the quote check's comparison, error texts and the migration may change. The retired `--@` comment directives are errors.",
+      "notes": "No compatibility guarantee: annotation placement rules, citation grammar (including `as amended` and cited words), the quote check's comparison, error texts and the migration may change. The retired `--@` comment directives are errors.",
       "commands": [],
       "docs": [
         "docs/reference/style.md",

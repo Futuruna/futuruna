@@ -1315,7 +1315,9 @@ what produced it:
 - `Rule`: the rule, its `scope` for a RuleScope member, `clause` (`default`,
   or `exception` with the `exception` label that applied, or `clause` for a
   logic clause), its `location`, its law `section`, and the paragraphs it
-  `cites` with their quoted text;
+  `cites` with their quoted text; a citation of words is shown as the
+  smallest passage holding them, with `words` and `marks` (their offsets in
+  the section's `quote`, in UTF-16 code units);
 - `Input`: the value is the input's at `path`, passed on unchanged into the
   result by functions and as a member of the records rules build (a rule
   that returns a single value claims it, with the input in `from`);
