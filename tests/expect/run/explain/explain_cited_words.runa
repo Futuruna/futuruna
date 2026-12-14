@@ -1,0 +1,31 @@
+-- A citation that names words of the law is shown as the smallest passage
+-- holding them, with the words and where they stand in the section's quote
+-- (UTF-16 code units of `sections.<name>.quote`).
+-- expect-command: call
+-- expect-input: explain_cited_words.json
+-- expect-args: --explain
+-- expect-stdout-file: explain_cited_words.stdout
+
+# SourceInfo(file: String)
+# impl Document for SourceInfo {}
+= law = SourceInfo(file = "sources/law.txt")
+# Deposit(amount: Int, closed: Bool)
+
+@ section deposits {
+
+@ quote(law)
+----
+§ 1. Der kan indskydes op til 1000.
+
+§ 2. Lukkes kontoen, kan der ikke indskydes.
+----
+
+@ cite("op til 1000")
+| room(d: Deposit): Int -> 1000 - d.amount
+@ cite("kan der ikke indskydes")
+| exception closed room(d) -> 0 under d.closed
+
+}
+
+@ entry
+| explain_cited_words(d: Deposit) -> room(d)

@@ -150,7 +150,7 @@ Experimental. Four annotations attach facts to the code below them:
 |---|---|---|
 | `@ section <name> {` ... `}` | top-level items (a block) | the items inside implement one passage of a source |
 | `@ quote(<document>)` | a `----` block inside a section | the block is verbatim text of a saved document |
-| `@ cite(<paragraphs>)` | a rule clause, an exception, a RuleScope member or a function | the clause implements these paragraphs of its section's quotes |
+| `@ cite(<references>)` | a rule clause, an exception, a RuleScope member, a function, a data type or a binding, inside a section | the item encodes these passages, or these words, of its section's quotes |
 | `@ meta(<value>)` | a section, a data type, a binding, a rule clause, a RuleScope member or a function | attaches a typed metadata value |
 | `@ meta(<value>) for <name>` | nothing: it stands alone at top level | attaches the value to the declaration `<name>`, written apart from it |
 
@@ -273,25 +273,41 @@ is a *law section*.
 
 ### Citations
 
-A clause names the paragraphs of its section's quotes it implements:
+An item names the passages of its section's quotes it implements, or the
+exact words it encodes:
 
 ```runa
 @ cite(§ 9, stk. 3)
 | excess_levy_ore(excess_days_ore: Int, levy_bp: Int) -> share_of(positive_part(excess_days_ore), levy_bp) / levy_days_per_year()
+
+@ cite("medmindre vedkommende er umyndiggjort")
+| exception umyndig valgret(v) -> False under v.umyndig
+
+@ cite(§ 29, stk. 2, "lov af 25. marts 1953")
+= valgretsalder_1953 = Valgretsalder(år = 18)
+
+@ cite("valgretsalder")
+# Valgretsalder(år: Int)
 ```
 
-- Paragraphs are separated by `;`. Each is `§ N` (with a letter, as `§ 8 a`)
-  followed by optional `, stk. N`, `, nr. N` and `, N. pkt.` (a sentence).
-  `in <document>` names the document by its binding when two quoted documents
-  hold the same paragraph number: `§ 1 in bek_19_2024`.
+- References are separated by `;`. Each is a passage, a passage and words
+  in it (`§ 29, stk. 2, "lov af 25. marts 1953"`), or words alone
+  (`"dansk indfødsret"`).
+- A passage is `§ N` (with a letter, as `§ 8 a`) followed by optional
+  `, stk. N`, `, nr. N` and `, N. pkt.` (a sentence). `in <document>` names
+  the document by its binding when two quoted documents hold the same
+  paragraph number: `§ 1 in bek_19_2024`.
 - `@ cite` stands above a top-level rule clause, an `exception` clause, a
-  member inside a RuleScope body (at the member's indentation) or a function
-  (`> f(...)`). A clause takes one `@ cite`. A citation on a rule's first
-  clause covers its other clauses that cite nothing; an exception with its own
+  member inside a RuleScope body (at the member's indentation), a function
+  (`> f(...)`), a data type (`# ...`, not a RuleScope) or a binding
+  (`= ...`). An item takes one `@ cite`. A citation on a rule's first clause
+  covers its other clauses that cite nothing; an exception with its own
   citation is cited by it.
 - `runa check` finds each paragraph in the section's quotes, read the way the
   quote marks them: a line starting `§ N.` opens a paragraph, `Stk. N.` a
-  subsection, `N)` a numbered item. `§ 8 a` and `§ 8 A` are the same
+  subsection, `N)` a numbered item. `Stk. 1.` after `§ N.`, on the same line
+  (Retsinformation's layout) or the next, labels the first subsection and is
+  not a sentence. `§ 8 a` and `§ 8 A` are the same
   paragraph, shown with a capital letter (`§ 8 A`). A paragraph the quotes do not
   hold is an error that lists what they do hold.
 - **Sentences.** A subsection splits into sentences after a full stop followed
@@ -299,12 +315,48 @@ A clause names the paragraphs of its section's quotes it implements:
   except after the abbreviations `kr.`, `pct.`, `stk.`, `nr.`, `pkt.`, `jf.`,
   `m.v.`, `f.eks.` and `bl.a.`. An error about a `pkt.` lists the sentences
   found, so a wrong split is visible.
-- **No paragraph and its part.** A bare `§ 13` is the whole paragraph, so
+- **No marked text twice.** A bare `§ 13` is the whole paragraph, so
   `@ cite(§ 13; § 13, stk. 2)` is an error ("`§ 13` already contains
   `§ 13, stk. 2`; cite `§ 13` or its parts"), as is naming one passage twice.
-  An explanation never shows the same quoted lines twice.
+  Words inside a passage the same citation names are the same error
+  (`@ cite(§ 29, stk. 1; "dansk indfødsret")`: "`§ 29, stk. 1` already
+  contains `"dansk indfødsret"`"), and two references that mark the same
+  words are an error too. Words inside a passage are written with that
+  passage: `§ 29, stk. 1, "dansk indfødsret"`. An explanation never shows the
+  same quoted lines twice.
 - A citation outside a section, or in a section that quotes no document, is an
   error.
+
+**Citing words.** Words are a Futuruna string literal, with its escapes.
+After a passage they are searched in the passage's text; alone, in every
+quote of the section. Both sides are compared as the quote check compares
+them (no-break spaces, soft hyphens and zero-width joiners removed,
+whitespace collapsed, so the words may cross a line break of the quote),
+exactly and case-sensitively, counting occurrences that do not overlap. Any
+form with words may end with `, N`, the occurrence:
+`@ cite("valgretsalder", 2)`.
+
+- On a clause, an exception, a member or a function, words without an
+  occurrence must occur once. Words that occur more than once are an error
+  that numbers each occurrence with its context:
+
+  ```text
+  citation `"valgretsalder"`: "valgretsalder" occurs 3 times in § 29: 1 "…nået den i stk. 2 omhandlede valgretsalder, medmindre vedkommende er…", 2 "…den til enhver tid gældende valgretsalder kan ske ved lov. Et af…", 3 "…bestemmelsen om ændring af valgretsalderen ved folkeafstemning i…"; add the occurrence, as in "valgretsalder", 2 (section `grundlov_par29`)
+  ```
+
+- On a data type or a binding the words are a term: without an occurrence
+  they mark every occurrence, so a defined term lights up wherever the law
+  uses it; with one, that occurrence.
+- Words the searched text does not hold are an error that names where they
+  were searched (`"fattighjælp" does not occur in § 29, stk. 2`), and an
+  occurrence beyond the count says how many there are (`"valgretsalder"
+  occurs 3 times in § 29, so there is no occurrence 4`).
+- Words are not searched in a base passage that an amending instruction
+  quoted in the section rewords, and a passage cited `as amended` takes no
+  words: a superseded wording is never shown as the cited law.
+- A citation of words resolves to the smallest passage holding the marked
+  occurrences: its sentence when the quote splits into sentences. Explanations
+  show that passage, with `words` and their `marks`.
 
 **Citing a passage as amended.** When a section quotes an amending act as well
 as the consolidated act it amends, a passage the amending act changes is cited
@@ -565,6 +617,38 @@ for the first quote's opening and the last quote's closing `----`, and
 `text_start_line` and `text_end_line` for the quoted content between them; its
 `text` is the section's quotes, each document's text after a `[<file>]` line.
 A section without quotes has no text range.
+
+**Passages and citations.** Offsets into a section's `text` count UTF-16
+code units (`"offset_unit": "utf16"`), so a JavaScript consumer slices
+`text.slice(start, end)` directly; `§`, `æ`, `ø` and `å` are one unit each.
+A section anchor with quotes holds `passages`: the passage tree as citations
+read it, each passage with its `label`, `text`, `start`, `end` and nested
+`passages`. A paragraph (`§ 29`, with its quoted `document`) holds its
+subsections (`§ 29, stk. 2`) when it has more than one; a subsection, or a
+paragraph of one subsection, holds its numbered items (`§ 5, nr. 2`), else
+its sentences (`§ 29, stk. 2, 2. pkt.`) when it has more than one; an item
+holds its sentences likewise. A quoted amending act's instructions are not
+passages. The document's `citations` lists every citation `runa check`
+accepts, in source order:
+
+```json
+{ "line": 40,
+  "item": { "kind": "exception", "name": "valgret", "label": "umyndig", "line": 41 },
+  "section": "grundlov_par29",
+  "references": [ { "passage": "§ 29, stk. 1, 1. pkt.",
+                    "words": "medmindre vedkommende er umyndiggjort",
+                    "occurrence": 1,
+                    "marks": [ { "start": 168, "end": 205 } ] } ] }
+```
+
+`item.kind` is `rule`, `exception` (with the exception's `label`; `name` is
+the rule's), `member`, `function`, `type` or `binding`. Each reference names
+the `passage` it resolved to (as written for a passage; for words the
+smallest passage holding them, `null` when no `§` passage does), and
+`marks`, what it marks in the section's `text`: the passage, or each marked
+occurrence. A reference with `words` adds its `occurrence`: a number, or
+`all` for a term. A passage cited `as amended` has no marks, since its
+wording in force is not the quoted text.
 
 Pass a directory to sweep a complete source tree recursively:
 

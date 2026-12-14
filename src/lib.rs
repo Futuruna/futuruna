@@ -2775,6 +2775,59 @@ pub struct MetaAnchor {
     pub text_start_line: Option<usize>,
     pub text_end_line: Option<usize>,
     pub text: String,
+    /// For a section with quotes: the passages of `text` as citations name
+    /// them (§ → stk. → nr. → pkt.).
+    pub passages: Vec<MetaPassage>,
+}
+
+/// A passage of a section's quoted text. `start` and `end` are offsets in
+/// the section anchor's `text` in UTF-16 code units, so that
+/// `text.slice(start, end)` in JavaScript is the passage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetaPassage {
+    /// `§ 29`, `§ 29, stk. 1`, `§ 5, nr. 2`, `§ 29, stk. 1, 2. pkt.`.
+    pub label: String,
+    /// The quoted document's binding, on a paragraph (`§ N`).
+    pub document: Option<String>,
+    pub text: String,
+    pub start: usize,
+    pub end: usize,
+    pub passages: Vec<MetaPassage>,
+}
+
+/// One `@ cite(...)` that `runa check` accepts, as the metadata index
+/// reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetaCitation {
+    /// The line of `@ cite`.
+    pub line: usize,
+    /// `rule`, `exception`, `member`, `function`, `type` or `binding`.
+    pub kind: String,
+    /// The item's name: the rule's for a clause or an exception.
+    pub name: String,
+    /// An exception's label.
+    pub label: Option<String>,
+    /// The line of the item.
+    pub item_line: usize,
+    pub section: String,
+    pub references: Vec<MetaCitedReference>,
+}
+
+/// One reference of a citation, resolved in its section's quoted text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetaCitedReference {
+    /// The passage it resolved to: the one it names, or for words the
+    /// smallest passage holding the marked occurrences (`None` when no
+    /// `§` passage holds them).
+    pub passage: Option<String>,
+    pub words: Option<String>,
+    /// For words: `Some(n)` for the n-th occurrence, `None` for every
+    /// occurrence (a term on a data type or binding).
+    pub occurrence: Option<u32>,
+    /// What it marks in the section anchor's `text`, as `(start, end)` in
+    /// UTF-16 code units: the passage, or each marked occurrence of the
+    /// words. Empty for a passage cited `as amended`.
+    pub marks: Vec<(usize, usize)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2811,6 +2864,8 @@ pub struct MetaIndex {
     /// Compiler backends may treat these as compile-time data when none of
     /// the bindings are also reachable from executable code.
     pub resolved_binding_names: BTreeSet<String>,
+    /// The citations `runa check` accepts, by line.
+    pub citations: Vec<MetaCitation>,
 }
 
 impl MetaIndex {
@@ -3052,6 +3107,12 @@ fn collect_imported_meta_anchors_from_stmts(
             index.comments.extend(imported_index.comments);
             index.anchors.extend(imported_index.anchors);
             index.spans.extend(imported_index.spans);
+            index.citations.extend(
+                imported_index
+                    .citations
+                    .into_iter()
+                    .filter(|citation| labels.contains(&citation.section)),
+            );
             index.diagnostics.extend(imported_index.diagnostics);
             index
                 .resolved_binding_names
@@ -3241,6 +3302,8 @@ fn scan_meta_annotations(
         comments.push(comment("section", &section.name, section.line));
         let first = section.quotes.first();
         let last = section.quotes.last();
+        let quote =
+            (!section.quotes.is_empty()).then(|| citations::section_quote(section, documents));
         anchors.push(MetaAnchor {
             kind: "section".to_string(),
             declared_in: None,
@@ -3251,7 +3314,11 @@ fn scan_meta_annotations(
             text_end_marker_line: last.map(|quote| quote.close_line),
             text_start_line: first.map(|quote| quote.open_line + 1),
             text_end_line: last.map(|quote| quote.close_line - 1),
-            text: annotations::section_quote_text(section, documents),
+            passages: quote
+                .as_ref()
+                .map(|quote| meta_passages(quote, &quote.passages))
+                .unwrap_or_default(),
+            text: quote.map(|quote| quote.text).unwrap_or_default(),
         });
         let code_end_line = section.end_line.saturating_sub(1);
         spans.push(MetaCodeSpan {
@@ -3291,6 +3358,7 @@ fn scan_meta_annotations(
             text_start_line: None,
             text_end_line: None,
             text: String::new(),
+            passages: Vec::new(),
         });
         if matches!(item.kind, "function" | "rule" | "member") {
             spans.push(MetaCodeSpan {
@@ -3334,6 +3402,7 @@ fn scan_meta_annotations(
             text_start_line: None,
             text_end_line: None,
             text: String::new(),
+            passages: Vec::new(),
         });
     }
 
@@ -3345,6 +3414,15 @@ fn scan_meta_annotations(
         ));
     }
     comments.sort_by_key(|comment| comment.line);
+    let citations = if read.citations.is_empty() {
+        Vec::new()
+    } else {
+        citations::file_citations_from(&read, documents)
+            .by_clause_line
+            .into_values()
+            .map(meta_citation)
+            .collect()
+    };
 
     MetaIndex {
         comments,
@@ -3352,6 +3430,57 @@ fn scan_meta_annotations(
         spans,
         diagnostics,
         resolved_binding_names: BTreeSet::new(),
+        citations,
+    }
+}
+
+/// The passages of a section's quote, with offsets in UTF-16 code units.
+fn meta_passages(quote: &citations::Quote, passages: &[citations::Passage]) -> Vec<MetaPassage> {
+    passages
+        .iter()
+        .map(|passage| MetaPassage {
+            label: passage.label.clone(),
+            document: passage.document.clone(),
+            text: quote.text[passage.range.clone()].to_string(),
+            start: quote.utf16(passage.range.start),
+            end: quote.utf16(passage.range.end),
+            passages: meta_passages(quote, &passage.passages),
+        })
+        .collect()
+}
+
+/// A citation `runa check` accepts, as the metadata index reports it.
+fn meta_citation(citation: citations::ClauseCitation) -> MetaCitation {
+    MetaCitation {
+        line: citation.comment_line,
+        kind: citation.kind.to_string(),
+        name: citation.name,
+        label: citation.exception,
+        item_line: citation.clause_line,
+        section: citation.section,
+        references: citation
+            .paragraphs
+            .into_iter()
+            .map(|cited| MetaCitedReference {
+                passage: match &cited.words {
+                    Some(words) => words.passage.clone(),
+                    None => Some(cited.paragraph.clone()),
+                },
+                occurrence: cited
+                    .words
+                    .as_ref()
+                    .and_then(|words| match words.occurrence {
+                        citations::Occurrence::Nth(number) => Some(number),
+                        citations::Occurrence::All => None,
+                    }),
+                words: cited.words.map(|words| words.words),
+                marks: cited
+                    .marks
+                    .iter()
+                    .map(|mark| (mark.start, mark.end))
+                    .collect(),
+            })
+            .collect(),
     }
 }
 
@@ -4942,10 +5071,17 @@ fn meta_type_symbol_name(trimmed: &str) -> Option<String> {
     read_meta_ident(rest).map(|(name, _)| name.to_string())
 }
 
+/// The rule a clause line declares: `| rate(...)`, or the rule of an
+/// exception, `| exception youth rate(...)` (`undtagelse` in a Danish file),
+/// not the keyword or the exception's label.
 fn meta_rule_symbol_name(trimmed: &str) -> Option<String> {
     let mut rest = trimmed.strip_prefix('|')?.trim_start();
-    if let Some(after_exception) = rest.strip_prefix("exception") {
-        rest = after_exception.trim_start();
+    let after_keyword = rest
+        .strip_prefix("exception")
+        .or_else(|| rest.strip_prefix("undtagelse"))
+        .filter(|after| after.starts_with(char::is_whitespace));
+    if let Some(after_keyword) = after_keyword {
+        rest = after_keyword.trim_start();
         let (_, after_label) = read_meta_ident(rest)?;
         rest = after_label.trim_start();
     }

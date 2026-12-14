@@ -1,0 +1,41 @@
+-- Words a citation names must occur in the text searched: the passage, or
+-- the section's whole quote. On a clause, words that occur more than once
+-- name their occurrence; the error lists each one with its context.
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: citation `"valgretsalder"`: "valgretsalder" occurs 3 times in § 29: 1 "…nået den i stk. 2 omhandlede valgretsalder, medmindre vedkommende er…", 2 "…den til enhver tid gældende valgretsalder kan ske ved lov. Et af…", 3 "…bestemmelsen om ændring af valgretsalderen ved folkeafstemning i…"; add the occurrence, as in "valgretsalder", 2 (section `grundlov_par29`)
+-- expect-stderr: citation `§ 29, stk. 2, "fattighjælp"`: "fattighjælp" does not occur in § 29, stk. 2 (section `grundlov_par29`)
+-- expect-stderr: citation `"valgretsalder", 4`: "valgretsalder" occurs 3 times in § 29, so there is no occurrence 4 (section `grundlov_par29`)
+-- expect-stderr: citation `§ 29, stk. 1; "dansk indfødsret"`: `§ 29, stk. 1` already contains `"dansk indfødsret"`; cite `§ 29, stk. 1` or its parts
+
+# SourceInfo(file: String)
+# impl Document for SourceInfo {}
+= grundloven = SourceInfo(file = "sources/grundloven.txt")
+
+@ section grundlov_par29 {
+
+@ quote(grundloven)
+----
+§ 29. Valgret til folketinget har enhver, der har dansk indfødsret, har fast
+bopæl i riget og har nået den i stk. 2 omhandlede valgretsalder, medmindre
+vedkommende er umyndiggjort. Det bestemmes ved lov, i hvilket omfang straf og
+understøttelse, der efter lovgivningen betragtes som fattighjælp, medfører tab
+af valgret.
+
+Stk. 2. Valgretsalderen er den, der er fastsat ved folkeafstemning i henhold
+til lov af 25. marts 1953. Ændring af den til enhver tid gældende
+valgretsalder kan ske ved lov. Et af folketinget vedtaget forslag til sådan
+lov får dog kun gyldighed, når bestemmelsen om ændring af valgretsalderen ved
+folkeafstemning i henhold til § 42, stk. 5, er godkendt.
+----
+
+@ cite("valgretsalder")
+| valgretsalder() -> 18
+@ cite(§ 29, stk. 2, "fattighjælp")
+| fattighjælp() -> 0
+@ cite("valgretsalder", 4)
+| ændring() -> 0
+@ cite(§ 29, stk. 1; "dansk indfødsret")
+| indfødsret() -> True
+
+}

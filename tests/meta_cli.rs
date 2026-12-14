@@ -346,3 +346,174 @@ fn directory_meta_json_qualifies_diagnostics_with_their_file() {
         .expect("diagnostic message")
         .contains("unresolved binding `missing_warning`"));
 }
+
+/// The JSON offsets `start..end` of `text`, in UTF-16 code units, as a
+/// JavaScript consumer slices them.
+fn utf16_slice(text: &str, offsets: &Value) -> String {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let start = offsets["start"].as_u64().expect("start") as usize;
+    let end = offsets["end"].as_u64().expect("end") as usize;
+    String::from_utf16(&units[start..end]).expect("a slice at character boundaries")
+}
+
+/// Every passage's `text` is its slice of the section text.
+fn assert_passages_slice(text: &str, passages: &Value) {
+    for passage in passages.as_array().expect("passages") {
+        assert_eq!(utf16_slice(text, passage), passage["text"], "{passage}");
+        assert_passages_slice(text, &passage["passages"]);
+    }
+}
+
+#[test]
+fn meta_json_reports_passages_and_the_words_citations_mark() {
+    let target = fixture_dir("meta-cite-words").join("valgret.runa");
+    let output = run_meta(&["--json"], &target);
+    assert!(
+        output.status.success(),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let document = parse_json(&output);
+    assert_eq!(document["schema"], "futuruna.meta.v2");
+    assert_eq!(document["offset_unit"], "utf16");
+
+    let anchor = &document["anchors"][0];
+    let text = anchor["text"].as_str().expect("section text");
+    assert!(text.starts_with("[sources/grundloven.txt]\n\n§ 29. Valgret"));
+    let paragraph = &anchor["passages"][0];
+    assert_eq!(paragraph["label"], "§ 29");
+    assert_eq!(paragraph["document"], "grundloven");
+    let labels = |passages: &Value| -> Vec<String> {
+        passages
+            .as_array()
+            .expect("passages")
+            .iter()
+            .map(|passage| passage["label"].as_str().expect("label").to_string())
+            .collect()
+    };
+    assert_eq!(
+        labels(&paragraph["passages"]),
+        ["§ 29, stk. 1", "§ 29, stk. 2"]
+    );
+    assert_eq!(
+        labels(&paragraph["passages"][1]["passages"]),
+        [
+            "§ 29, stk. 2, 1. pkt.",
+            "§ 29, stk. 2, 2. pkt.",
+            "§ 29, stk. 2, 3. pkt."
+        ]
+    );
+    // `§`, `æ`, `ø` and `å` stand before most passages: UTF-8 byte offsets
+    // would cut these slices in the wrong place.
+    assert_passages_slice(text, &anchor["passages"]);
+
+    let citations = document["citations"].as_array().expect("citations");
+    assert_eq!(document["counts"]["citations"], 5);
+    let kinds: Vec<&str> = citations
+        .iter()
+        .map(|citation| citation["item"]["kind"].as_str().expect("kind"))
+        .collect();
+    assert_eq!(kinds, ["type", "binding", "function", "rule", "exception"]);
+    for citation in citations {
+        assert_eq!(citation["section"], "grundlov_par29");
+    }
+
+    // A term marks every occurrence of its words.
+    let term = &citations[0];
+    assert_eq!(term["item"]["name"], "Valgretsalder");
+    assert_eq!(term["line"], 25);
+    let reference = &term["references"][0];
+    assert_eq!(reference["words"], "valgretsalder");
+    assert_eq!(reference["occurrence"], "all");
+    assert_eq!(reference["passage"], "§ 29");
+    let marks = reference["marks"].as_array().expect("marks");
+    assert_eq!(marks.len(), 3);
+    for mark in marks {
+        assert_eq!(utf16_slice(text, mark), "valgretsalder");
+    }
+
+    // A function names one occurrence; its passage is the sentence.
+    let function = &citations[2]["references"][0];
+    assert_eq!(citations[2]["item"]["name"], "valgretsalder_år");
+    assert_eq!(function["occurrence"], 2);
+    assert_eq!(function["passage"], "§ 29, stk. 2, 2. pkt.");
+    assert_eq!(function["marks"][0], marks[1]);
+
+    // A passage marks the passage; its offsets skip the `§ 29.` marker.
+    let rule = &citations[3];
+    assert_eq!(rule["item"]["name"], "valgret");
+    assert!(rule["item"].get("label").is_none());
+    assert_eq!(rule["references"][0]["passage"], "§ 29, stk. 1, 1. pkt.");
+    assert!(rule["references"][0].get("words").is_none());
+    assert!(utf16_slice(text, &rule["references"][0]["marks"][0])
+        .starts_with("Valgret til folketinget"));
+
+    // The exception is told apart from the rule's default clause.
+    let exception = &citations[4];
+    assert_eq!(exception["item"]["kind"], "exception");
+    assert_eq!(exception["item"]["name"], "valgret");
+    assert_eq!(exception["item"]["label"], "umyndig");
+    assert_eq!(
+        utf16_slice(text, &exception["references"][0]["marks"][0]),
+        "medmindre\nvedkommende er umyndiggjort"
+    );
+}
+
+#[test]
+fn a_bare_file_name_resolves_imported_metadata_from_the_current_directory() {
+    let output = Command::new(runa())
+        .args(["meta", "--json", "aggregate.runa"])
+        .current_dir(fixture_dir("meta-imports"))
+        .output()
+        .expect("run runa meta");
+    assert!(
+        output.status.success(),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let document = parse_json(&output);
+    assert_eq!(document["counts"]["diagnostics"], 0);
+    assert_eq!(document["counts"]["attachments"], 1);
+}
+
+#[test]
+fn an_exception_clause_is_named_by_its_rule_in_english_and_danish() {
+    for (file, rule, label) in [
+        ("english.runa", "valgret", "umyndig"),
+        ("danish.runa", "opfylder_par29_stk1", "umyndiggjort"),
+    ] {
+        let target = fixture_dir("meta-exception-names").join(file);
+        let output = run_meta(&["--json"], &target);
+        assert!(
+            output.status.success(),
+            "{file} stderr:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let document = parse_json(&output);
+        // The `@ meta` on the exception: an anchor and a code span of the rule,
+        // not of the `exception`/`undtagelse` keyword.
+        let anchor = document["anchors"]
+            .as_array()
+            .expect("anchors")
+            .iter()
+            .find(|anchor| anchor["kind"] != "section")
+            .expect("the exception's anchor");
+        assert_eq!(anchor["target"]["kind"], "rule", "{file}");
+        assert_eq!(anchor["target"]["name"], rule, "{file}");
+        assert_eq!(anchor["label"], rule, "{file}");
+        assert!(
+            document["spans"]
+                .as_array()
+                .expect("spans")
+                .iter()
+                .any(|span| span["label"] == rule),
+            "{file}: {}",
+            document["spans"]
+        );
+        // The `@ cite` on it: the rule's name and the exception's label.
+        let item = &document["citations"][0]["item"];
+        assert_eq!(item["kind"], "exception", "{file}");
+        assert_eq!(item["name"], rule, "{file}");
+        assert_eq!(item["label"], label, "{file}");
+    }
+}

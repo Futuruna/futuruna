@@ -6713,10 +6713,15 @@ fn print_meta_index(
 }
 
 fn scan_meta_source(source: &str, filename: &str) -> MetaIndex {
-    let source_dir = std::path::Path::new(filename)
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .map(|parent| parent.to_string_lossy().to_string());
+    // A bare `file.runa` lives in the current directory: its imports and
+    // documents resolve from `.`, as for `./file.runa`.
+    let source_dir = std::path::Path::new(filename).parent().map(|parent| {
+        if parent.as_os_str().is_empty() {
+            ".".to_string()
+        } else {
+            parent.to_string_lossy().to_string()
+        }
+    });
     scan_meta_comments_with_dir(source, source_dir)
 }
 
@@ -6882,7 +6887,7 @@ fn meta_index_json_value(
                 Some("") => filename,
                 Some(file) => file,
             };
-            Some(serde_json::json!({
+            let mut value = serde_json::json!({
                 "target": {
                     "kind": anchor.kind,
                     "name": anchor.label,
@@ -6899,7 +6904,11 @@ fn meta_index_json_value(
                 "text_end_line": anchor.text_end_line,
                 "text": anchor.text,
                 "references": anchor_references,
-            }))
+            });
+            if anchor.kind == "section" && anchor.text_start_line.is_some() {
+                value["passages"] = meta_passages_json(&anchor.passages);
+            }
+            Some(value)
         })
         .collect();
 
@@ -6940,6 +6949,49 @@ fn meta_index_json_value(
             })
         })
         .collect();
+    let citations: Vec<serde_json::Value> = index
+        .citations
+        .iter()
+        .filter(|citation| !filtered || selected_labels.contains(citation.section.as_str()))
+        .map(|citation| {
+            let references: Vec<serde_json::Value> = citation
+                .references
+                .iter()
+                .map(|reference| {
+                    let mut value = serde_json::json!({
+                        "passage": reference.passage,
+                        "marks": reference
+                            .marks
+                            .iter()
+                            .map(|(start, end)| serde_json::json!({ "start": start, "end": end }))
+                            .collect::<Vec<_>>(),
+                    });
+                    if let Some(words) = &reference.words {
+                        value["words"] = serde_json::json!(words);
+                        value["occurrence"] = match reference.occurrence {
+                            Some(number) => serde_json::json!(number),
+                            None => serde_json::json!("all"),
+                        };
+                    }
+                    value
+                })
+                .collect();
+            let mut item = serde_json::json!({
+                "kind": citation.kind,
+                "name": citation.name,
+                "line": citation.item_line,
+            });
+            if let Some(label) = &citation.label {
+                item["label"] = serde_json::json!(label);
+            }
+            serde_json::json!({
+                "line": citation.line,
+                "item": item,
+                "section": citation.section,
+                "references": references,
+            })
+        })
+        .collect();
     let reference_values: Vec<serde_json::Value> = references
         .iter()
         .map(|reference| meta_reference_json(reference))
@@ -6967,6 +7019,7 @@ fn meta_index_json_value(
     serde_json::json!({
         "schema": "futuruna.meta.v2",
         "file": filename,
+        "offset_unit": "utf16",
         "filter": {
             "type": type_filter,
             "role": role_filter,
@@ -6977,13 +7030,38 @@ fn meta_index_json_value(
             "attachments": attachment_count,
             "anchors": anchors.len(),
             "spans": spans.len(),
+            "citations": citations.len(),
             "diagnostics": diagnostics.len(),
         },
         "references": reference_values,
         "anchors": anchors,
         "spans": spans,
+        "citations": citations,
         "diagnostics": diagnostics,
     })
+}
+
+/// A section's passages: label, text and offsets in the anchor's `text`
+/// (UTF-16 code units), nested § → stk. → nr. → pkt.
+fn meta_passages_json(passages: &[futuruna::MetaPassage]) -> serde_json::Value {
+    serde_json::Value::Array(
+        passages
+            .iter()
+            .map(|passage| {
+                let mut value = serde_json::json!({
+                    "label": passage.label,
+                    "text": passage.text,
+                    "start": passage.start,
+                    "end": passage.end,
+                    "passages": meta_passages_json(&passage.passages),
+                });
+                if let Some(document) = &passage.document {
+                    value["document"] = serde_json::json!(document);
+                }
+                value
+            })
+            .collect(),
+    )
 }
 
 /// One `--only`, `--group GLOB=NAME` or `--model GLOB` of `runa graph`.

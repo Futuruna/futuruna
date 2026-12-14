@@ -1,0 +1,43 @@
+-- Citations that name the words of the law: a rule, an exception, a
+-- function, a term (a data type) and a binding of Grundloven § 29.
+# SourceInfo(file: String, identifier: String)
+# impl Document for SourceInfo {}
+
+= grundloven = SourceInfo(file = "sources/grundloven.txt", identifier = "LOV nr 169 af 05/06/1953")
+
+@ section grundlov_par29 {
+
+@ quote(grundloven)
+----
+§ 29. Valgret til folketinget har enhver, der har dansk indfødsret, har fast
+bopæl i riget og har nået den i stk. 2 omhandlede valgretsalder, medmindre
+vedkommende er umyndiggjort. Det bestemmes ved lov, i hvilket omfang straf og
+understøttelse, der efter lovgivningen betragtes som fattighjælp, medfører tab
+af valgret.
+
+Stk. 2. Valgretsalderen er den, der er fastsat ved folkeafstemning i henhold
+til lov af 25. marts 1953. Ændring af den til enhver tid gældende
+valgretsalder kan ske ved lov. Et af folketinget vedtaget forslag til sådan
+lov får dog kun gyldighed, når bestemmelsen om ændring af valgretsalderen ved
+folkeafstemning i henhold til § 42, stk. 5, er godkendt.
+----
+
+@ cite("valgretsalder")
+# Valgretsalder(år: Int)
+
+# Vælger(alder: Int, indfødsret: Bool, bopæl: Bool, umyndig: Bool)
+
+@ cite(§ 29, stk. 2, "lov af 25. marts 1953")
+= valgretsalder_1953 = Valgretsalder(år = 18)
+
+@ cite("valgretsalder", 2)
+> valgretsalder_år() -> Int {
+    18
+}
+
+@ cite(§ 29, stk. 1, 1. pkt.)
+| valgret(v: Vælger): Bool -> v.indfødsret && v.bopæl && v.alder >= valgretsalder_år()
+@ cite("medmindre vedkommende er umyndiggjort")
+| exception umyndig valgret(v) -> False under v.umyndig
+
+}

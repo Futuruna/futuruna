@@ -99,13 +99,20 @@ pub(crate) struct ItemMeta {
     pub(crate) section: Option<String>,
 }
 
-/// One `@ cite(...)` and the clause, member or function it cites for.
+/// One `@ cite(...)` and the clause, member, function, data type or binding
+/// it cites for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CiteAnnotation {
     pub(crate) line: usize,
     pub(crate) text: String,
-    /// The line of the clause, member or function below.
+    /// The line of the item below.
     pub(crate) clause_line: usize,
+    /// `rule`, `exception`, `member`, `function`, `type` or `binding`.
+    pub(crate) kind: &'static str,
+    /// The item's name: the rule's for a clause or exception.
+    pub(crate) name: String,
+    /// An exception's label.
+    pub(crate) exception: Option<String>,
     /// The section around the clause.
     pub(crate) section: Option<String>,
 }
@@ -304,7 +311,66 @@ pub(crate) fn quote_argument(argument: &str) -> Result<(String, Option<String>),
 }
 
 const CITE_PLACEMENT: &str =
-    "stands directly above a rule clause (`| ...`), an exception, a RuleScope member or a function (`> ...`)";
+    "stands directly above a rule clause (`| ...`), an exception, a RuleScope member, a function (`> ...`), a data type (`# ...`) or a binding (`= ...`)";
+
+/// The label and rule name of an exception clause, `| exception youth
+/// rate(age) -> ...` (`undtagelse` in a Danish file).
+fn exception_clause(trimmed: &str) -> Option<(String, String)> {
+    let rest = trimmed.strip_prefix('|')?.trim_start();
+    let rest = rest
+        .strip_prefix("exception")
+        .or_else(|| rest.strip_prefix("undtagelse"))?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let words: Vec<&str> = rest
+        .split(|c: char| !(c == '_' || c.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .take(2)
+        .collect();
+    match words.as_slice() {
+        [label, name] => Some((label.to_string(), name.to_string())),
+        _ => None,
+    }
+}
+
+/// What `@ cite` may describe on `line`: `(kind, name, exception label)`.
+/// A data type is a `#` declaration other than a RuleScope or an `impl`.
+fn cited_item(text: &str, item: Option<&Item>) -> Option<(&'static str, String, Option<String>)> {
+    let trimmed = text.trim_start();
+    if trimmed.starts_with('|') {
+        if let Some((label, name)) = exception_clause(trimmed) {
+            return Some(("exception", name, Some(label)));
+        }
+        let kind = if text.len() > trimmed.len() {
+            "member"
+        } else {
+            "rule"
+        };
+        return Some((
+            kind,
+            item.map(|item| item.name.clone()).unwrap_or_default(),
+            None,
+        ));
+    }
+    if trimmed.starts_with('>') {
+        return Some((
+            "function",
+            item.map(|item| item.name.clone()).unwrap_or_default(),
+            None,
+        ));
+    }
+    let item = item?;
+    let declaration = match item.kind {
+        "type" => {
+            !trimmed.trim_end().ends_with('{') && !trimmed[1..].trim_start().starts_with("impl ")
+        }
+        "binding" => true,
+        _ => false,
+    };
+    declaration.then(|| (item.kind, item.name.clone(), None))
+}
+
 const META_WHEN_PLACEMENT: &str =
     "`@ meta(...) when <condition>` stands on a rule clause or RuleScope member: the assumption is reported when the clause fires and the condition holds";
 const META_PLACEMENT: &str =
@@ -569,13 +635,15 @@ fn read_lexed(source: &str, lexed: Vec<LexedAnnotation>) -> Annotations {
                     format!("{} {}", describe(annotation), placement(annotation)),
                 )),
                 "cite" => {
-                    let clause = target_text.starts_with('|') || target_text.starts_with('>');
-                    if !clause {
+                    let cited_item = cited_item(lines[target - 1], item.as_ref());
+                    let Some((kind, name, exception)) = cited_item else {
                         result.errors.push((
                             annotation.line,
                             format!("{} {CITE_PLACEMENT}", describe(annotation)),
                         ));
-                    } else if is_bodiless_declaration(target_text) {
+                        continue;
+                    };
+                    if is_bodiless_declaration(target_text) {
                         result.errors.push((
                             annotation.line,
                             format!(
@@ -584,16 +652,21 @@ fn read_lexed(source: &str, lexed: Vec<LexedAnnotation>) -> Annotations {
                             ),
                         ));
                     } else if cited {
-                        result.errors.push((
-                            annotation.line,
-                            "a clause takes one `@ cite(...)`; cite several paragraphs in it, separated by `;`".to_string(),
-                        ));
+                        let message = if matches!(kind, "type" | "binding") {
+                            "a declaration takes one `@ cite(...)`; cite several passages or words in it, separated by `;`"
+                        } else {
+                            "a clause takes one `@ cite(...)`; cite several paragraphs in it, separated by `;`"
+                        };
+                        result.errors.push((annotation.line, message.to_string()));
                     } else {
                         cited = true;
                         result.citations.push(CiteAnnotation {
                             line: annotation.line,
                             text: annotation.argument.clone(),
                             clause_line: target,
+                            kind,
+                            name,
+                            exception,
                             section: current_section.clone(),
                         });
                     }
@@ -900,25 +973,6 @@ pub(crate) fn quote_file_errors(
         }
     }
     errors
-}
-
-/// The text a section quotes, as explanations list it: each document's text
-/// after a `[<file>]` line where the quoted document changes.
-pub(crate) fn section_quote_text(section: &Section, documents: &Documents) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    let mut previous: Option<&str> = None;
-    for quote in &section.quotes {
-        let text = trim_blank_lines(&quote.text);
-        if previous != Some(quote.document.as_str()) {
-            let header = documents
-                .file(&quote.document)
-                .unwrap_or_else(|_| quote.document.clone());
-            parts.push(format!("[{header}]"));
-        }
-        parts.push(text);
-        previous = Some(&quote.document);
-    }
-    parts.join("\n\n")
 }
 
 pub(crate) fn trim_blank_lines(text: &str) -> String {
@@ -1528,8 +1582,13 @@ mod tests {
         assert!(read(blank).errors[0].1.contains("remove the blank line"));
         let nothing = "| f(x: Int) -> x\n@ meta(note)\n";
         assert!(read(nothing).errors[0].1.contains("nothing follows it"));
+        let implementation = "@ cite(§ 9)\n# impl Document for SourceInfo {}\n";
+        assert!(read(implementation).errors[0]
+            .1
+            .contains("a data type (`# ...`)"));
         let binding = "@ cite(§ 9)\n= x = 1\n";
-        assert!(read(binding).errors[0].1.contains("rule clause"));
+        assert!(read(binding).errors.is_empty());
+        assert_eq!(read(binding).citations[0].kind, "binding");
         let outside = "@ quote(law)\n----\ntext\n----\n";
         assert!(read(outside).errors[0].1.contains("only inside a section"));
         let unquoted = "@ section s {\n----\ntext\n----\n}\n";

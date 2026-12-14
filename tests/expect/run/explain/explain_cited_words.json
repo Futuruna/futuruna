@@ -1,0 +1,19 @@
+{
+  "$futuruna": {
+    "schema": "futuruna.entry.input.v2",
+    "schema_hash": "62087407acd7bd3d369d71ea37218f0be4ff3dda939e53113fa9dbef096be616",
+    "entry": "explain_cited_words"
+  },
+  "cases": [
+    {
+      "case_id": "open",
+      "input_status": "ready",
+      "input": { "amount": 400, "closed": false }
+    },
+    {
+      "case_id": "closed",
+      "input_status": "ready",
+      "input": { "amount": 400, "closed": true }
+    }
+  ]
+}
