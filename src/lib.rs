@@ -5071,10 +5071,17 @@ fn meta_type_symbol_name(trimmed: &str) -> Option<String> {
     read_meta_ident(rest).map(|(name, _)| name.to_string())
 }
 
+/// The rule a clause line declares: `| rate(...)`, or the rule of an
+/// exception, `| exception youth rate(...)` (`undtagelse` in a Danish file),
+/// not the keyword or the exception's label.
 fn meta_rule_symbol_name(trimmed: &str) -> Option<String> {
     let mut rest = trimmed.strip_prefix('|')?.trim_start();
-    if let Some(after_exception) = rest.strip_prefix("exception") {
-        rest = after_exception.trim_start();
+    let after_keyword = rest
+        .strip_prefix("exception")
+        .or_else(|| rest.strip_prefix("undtagelse"))
+        .filter(|after| after.starts_with(char::is_whitespace));
+    if let Some(after_keyword) = after_keyword {
+        rest = after_keyword.trim_start();
         let (_, after_label) = read_meta_ident(rest)?;
         rest = after_label.trim_start();
     }

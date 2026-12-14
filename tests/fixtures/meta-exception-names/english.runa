@@ -1,0 +1,35 @@
+-- An exception clause's anchor and citation name the rule it overrides, with
+-- the exception's label.
+# SourceInfo(file: String)
+# impl Document for SourceInfo {}
+# Note(text: String)
+# impl Meta for Note {}
+
+= grundloven = SourceInfo(file = "sources/grundloven.txt")
+= umyndig_note = Note(text = "Umyndiggjorte har ikke valgret.")
+
+@ section grundlov_par29 {
+
+@ quote(grundloven)
+----
+§ 29. Valgret til folketinget har enhver, der har dansk indfødsret, har fast
+bopæl i riget og har nået den i stk. 2 omhandlede valgretsalder, medmindre
+vedkommende er umyndiggjort. Det bestemmes ved lov, i hvilket omfang straf og
+understøttelse, der efter lovgivningen betragtes som fattighjælp, medfører tab
+af valgret.
+
+Stk. 2. Valgretsalderen er den, der er fastsat ved folkeafstemning i henhold
+til lov af 25. marts 1953. Ændring af den til enhver tid gældende
+valgretsalder kan ske ved lov. Et af folketinget vedtaget forslag til sådan
+lov får dog kun gyldighed, når bestemmelsen om ændring af valgretsalderen ved
+folkeafstemning i henhold til § 42, stk. 5, er godkendt.
+----
+
+# Voter(age: Int, ward: Bool)
+
+| valgret(v: Voter): Bool -> v.age >= 18
+@ meta(umyndig_note)
+@ cite("medmindre vedkommende er umyndiggjort")
+| exception umyndig valgret(v) -> False under v.ward
+
+}

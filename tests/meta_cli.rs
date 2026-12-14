@@ -475,3 +475,45 @@ fn a_bare_file_name_resolves_imported_metadata_from_the_current_directory() {
     assert_eq!(document["counts"]["diagnostics"], 0);
     assert_eq!(document["counts"]["attachments"], 1);
 }
+
+#[test]
+fn an_exception_clause_is_named_by_its_rule_in_english_and_danish() {
+    for (file, rule, label) in [
+        ("english.runa", "valgret", "umyndig"),
+        ("danish.runa", "opfylder_par29_stk1", "umyndiggjort"),
+    ] {
+        let target = fixture_dir("meta-exception-names").join(file);
+        let output = run_meta(&["--json"], &target);
+        assert!(
+            output.status.success(),
+            "{file} stderr:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let document = parse_json(&output);
+        // The `@ meta` on the exception: an anchor and a code span of the rule,
+        // not of the `exception`/`undtagelse` keyword.
+        let anchor = document["anchors"]
+            .as_array()
+            .expect("anchors")
+            .iter()
+            .find(|anchor| anchor["kind"] != "section")
+            .expect("the exception's anchor");
+        assert_eq!(anchor["target"]["kind"], "rule", "{file}");
+        assert_eq!(anchor["target"]["name"], rule, "{file}");
+        assert_eq!(anchor["label"], rule, "{file}");
+        assert!(
+            document["spans"]
+                .as_array()
+                .expect("spans")
+                .iter()
+                .any(|span| span["label"] == rule),
+            "{file}: {}",
+            document["spans"]
+        );
+        // The `@ cite` on it: the rule's name and the exception's label.
+        let item = &document["citations"][0]["item"];
+        assert_eq!(item["kind"], "exception", "{file}");
+        assert_eq!(item["name"], rule, "{file}");
+        assert_eq!(item["label"], label, "{file}");
+    }
+}
