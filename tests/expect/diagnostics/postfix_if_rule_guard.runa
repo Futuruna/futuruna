@@ -1,0 +1,5 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: got `if`
+-- expect-stderr: rule guards use `under condition`
+| tax(income: Int) -> 10 if income > 5

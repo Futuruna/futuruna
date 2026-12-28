@@ -48,7 +48,7 @@ impl Parser {
                 continue;
             }
             match candidate.text.as_str() {
-                "when" => return "\n  Hint: conditionals use `if condition { value } else { value }`; rule guards use `under condition`.",
+                "when" | "if" => return "\n  Hint: conditionals use `if condition { value } else { value }`; rule guards use `under condition`.",
                 "where" => return "\n  Hint: rule guards use `under condition`.",
                 "elif" => return "\n  Hint: continue a conditional with `else if condition { value }`.",
                 "return" => return "\n  Hint: a function returns its last expression; omit `return`.",
