@@ -1,0 +1,17 @@
+| one(x: Int) -> x == 1
+= z = 1
+= w = 2
+| either() -> one(z) || False
+| neither() -> one(w) || False
+| both() -> one(z), True
+| negated() -> not(one(w)) || False
+| bracketed() -> (one(z)) || False
+| later() -> False || one(z)
+
+assert(either())
+assert(not(neither()))
+assert(both())
+assert(negated())
+assert(bracketed())
+assert(later())
+@ print("outer values in logic goals passed")

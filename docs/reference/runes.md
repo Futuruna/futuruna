@@ -531,11 +531,12 @@ Declares rules, invariants, effect handlers, and scopes. The most versatile rune
 ```
 
 Commas join goals and `||` separates alternatives. A lowercase name in a goal
-that is neither bound (a head parameter, an earlier goal's binding or a local
-value) nor the name of a function or rule is a logic variable; the goal
-searches for values that make it true. A function or rule name is passed as a
-value, so `| any_eligible(items) -> false || any(items, eligible)` calls
-`eligible` on each item.
+that is neither bound (a head parameter, an earlier goal's binding, or a value
+in scope such as `= z = 1`) nor the name of a function or rule is a logic
+variable; the goal searches for values that make it true. A function or rule
+name is passed as a value, so
+`| any_eligible(items) -> false || any(items, eligible)` calls `eligible` on each
+item.
 
 A goal whose arguments contain unbound variables starts a logic query that
 searches the matching facts and clauses. Every derived-rule goal inside the

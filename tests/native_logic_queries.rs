@@ -202,6 +202,14 @@ fn rust_keyword_rule_names_keep_valid_fact_table_names() {
 }
 
 #[test]
+fn outer_values_in_rule_goals_are_values_not_logic_variables() {
+    assert_both_backends(
+        "logic_outer_value_goals",
+        "outer values in logic goals passed",
+    );
+}
+
+#[test]
 fn native_existential_queries_reject_unproven_outer_value_capture() {
     let path = std::env::temp_dir().join(format!(
         "futuruna-native-existential-capture-{}-{}.runa",

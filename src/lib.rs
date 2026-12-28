@@ -9514,7 +9514,6 @@ struct PreparedRuntimeRuleDispatch {
     unconditional_defaults: Vec<usize>,
     named_parameter_order: Option<Vec<String>>,
     head_local_names: BTreeSet<String>,
-    body_goal_local_names: BTreeSet<String>,
 }
 
 /// Priority decisions belong to one enumeration, not to the interpreter's
@@ -28980,39 +28979,6 @@ impl Interpreter {
         self.exact_prepared_rule_dispatch_enabled && self.exhaustive_preview_forbid_effects
     }
 
-    fn collect_rule_goal_local_names(goal: &Expr, names: &mut BTreeSet<String>) {
-        let ExprKind::App(_, arguments) = &goal.kind else {
-            return;
-        };
-        for argument in arguments {
-            let mut local_names = Vec::new();
-            Self::collect_rule_head_vars(argument, &mut local_names);
-            names.extend(local_names);
-        }
-    }
-
-    fn collect_rule_body_goal_local_names(body: &Expr, names: &mut BTreeSet<String>) {
-        match &body.kind {
-            ExprKind::Conjunction(goals) => {
-                for goal in goals {
-                    Self::collect_rule_goal_local_names(goal, names);
-                }
-            }
-            ExprKind::Disjunction(alternatives) => {
-                for alternative in alternatives {
-                    if let ExprKind::Conjunction(goals) = &alternative.kind {
-                        for goal in goals {
-                            Self::collect_rule_goal_local_names(goal, names);
-                        }
-                    } else {
-                        Self::collect_rule_goal_local_names(alternative, names);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
     fn prepare_runtime_rule_dispatch(
         matching: Vec<(Rc<Rule>, RuntimeDeclarationEnv)>,
         arity: usize,
@@ -29035,7 +29001,6 @@ impl Interpreter {
         let mut clauses = Vec::new();
         let mut unconditional_defaults = Vec::new();
         let mut head_local_names = BTreeSet::new();
-        let mut body_goal_local_names = BTreeSet::new();
 
         for (index, (rule, _)) in matching.iter().enumerate() {
             match rule.dispatch_tier() {
@@ -29055,12 +29020,6 @@ impl Interpreter {
                     }
                 }
             }
-            if let Rule::Clause {
-                body: Some(body), ..
-            } = rule.as_ref()
-            {
-                Self::collect_rule_body_goal_local_names(body, &mut body_goal_local_names);
-            }
         }
 
         Some(PreparedRuntimeRuleDispatch {
@@ -29071,7 +29030,6 @@ impl Interpreter {
             unconditional_defaults,
             named_parameter_order,
             head_local_names,
-            body_goal_local_names,
         })
     }
 
@@ -29524,7 +29482,7 @@ impl Interpreter {
             .child();
         base_env.set_runtime_namespace(namespace.clone());
 
-        let scoped_binding_names = if let Some(scope_name) = family.scope.as_deref() {
+        if let Some(scope_name) = family.scope.as_deref() {
             let (active_name, bindings, active_namespace) =
                 self.active_rule_scope_for_env(caller_env)?;
             if active_name != scope_name || !active_namespace.same_instance(namespace) {
@@ -29537,18 +29495,12 @@ impl Interpreter {
                 "__rulescope_self".to_string(),
                 self.runtime_rule_scope_instance(namespace, active_name, bindings.clone()),
             );
-            bindings.keys().cloned().collect::<BTreeSet<_>>()
-        } else {
-            BTreeSet::new()
-        };
-
-        let mut local_names = dispatch.head_local_names.clone();
-        for name in &dispatch.body_goal_local_names {
-            if !scoped_binding_names.contains(name) {
-                local_names.insert(name.clone());
-            }
         }
-        base_env.remove_visible_bindings(&local_names);
+
+        // Head parameters bind fresh names; a lowercase name in a body goal
+        // that the declaration scope binds is that value, not a logic
+        // variable, as in compiled code and proofs.
+        base_env.remove_visible_bindings(&dispatch.head_local_names);
         Some(base_env)
     }
 
