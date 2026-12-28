@@ -1,0 +1,10 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: constructor `Person` has no field `nmae`; did you mean `name`?
+-- expect-stderr: `greet` has no parameter `greting`; did you mean `greeting`?
+# Person(name: String, age: Int)
+
+> greet(greeting: String) -> String { greeting }
+
+= ada = Person(nmae = "Ada", age = 36)
+= hello = greet(greting = "hi")

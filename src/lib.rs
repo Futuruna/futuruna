@@ -54111,9 +54111,11 @@ impl TypeChecker {
         for arg in args {
             if let Some((field, value)) = named_arg_parts(arg) {
                 if !field_set.contains(field) {
+                    let hint = name_hints::closest_spelling(field, field_set.iter().copied())
+                        .map_or_else(String::new, |name| format!("; did you mean `{name}`?"));
                     self.error_at_expr(
                         arg,
-                        format!("constructor `{}` has no field `{}`", constructor, field),
+                        format!("constructor `{constructor}` has no field `{field}`{hint}"),
                     );
                 }
                 if !seen.insert(field.to_string()) {
@@ -54223,9 +54225,11 @@ impl TypeChecker {
         for arg in args {
             if let Some((param, value)) = named_arg_parts(arg) {
                 if !param_set.contains(param) {
+                    let hint = name_hints::closest_spelling(param, param_set.iter().copied())
+                        .map_or_else(String::new, |name| format!("; did you mean `{name}`?"));
                     self.error_at_expr(
                         arg,
-                        format!("{} `{}` has no parameter `{}`", kind, callable, param),
+                        format!("{kind} `{callable}` has no parameter `{param}`{hint}"),
                     );
                 }
                 if !seen.insert(param.to_string()) {

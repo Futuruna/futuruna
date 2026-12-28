@@ -311,8 +311,13 @@ impl TypeChecker {
                 ty.map(ToString::to_string)
                     .unwrap_or_else(|| "unknown".into())
             };
+            let is_option = |ty: Option<&Ty>| matches!(ty, Some(Ty::App(head, _)) if matches!(head.as_ref(), Ty::Name(name) if name == "Option"));
             let hint = if mixed_numbers {
                 "; use to_float to give both operands type Float"
+            } else if !matches!(operator, "==" | "!=")
+                && (is_option(left_ty.as_ref()) || is_option(right_ty.as_ref()))
+            {
+                "; an `Option` may be `None`: take its value with `match` or `unwrap_or(value, default)` first"
             } else if dates::is_ordering_operator(operator) {
                 "; numbers, String, Char and Date are ordered"
             } else {
