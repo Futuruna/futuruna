@@ -1,0 +1,11 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: type `Spouse` uses `thBool`, which is not one of its type parameters
+-- expect-stderr: did you mean `Bool`?
+-- expect-stderr: type `Entry` uses `string`, which is not one of its type parameters
+-- expect-stderr: did you mean `String`?
+-- expect-stderr: unknown type `Strng` in annotation; did you mean `String`?
+-- expect-stderr-not: does not compile (Futuruna compiler bug)
+# Spouse(cohabiting: thBool)
+# Entry(value: string)
+# Note(text: Strng)

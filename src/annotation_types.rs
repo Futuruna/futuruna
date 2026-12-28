@@ -78,7 +78,11 @@ impl TypeChecker {
             }
             self.annotation_source_spans = Some((self.source_text.clone(), spans));
         }
-        let message = format!("unknown type `{name}` in annotation");
+        let hint = name_hints::closest_spelling(name, self.types.iter().map(String::as_str))
+            .map_or_else(String::new, |type_name| {
+                format!("; did you mean `{type_name}`?")
+            });
+        let message = format!("unknown type `{name}` in annotation{hint}");
         if let Some(span) = self
             .annotation_source_spans
             .as_ref()
@@ -199,10 +203,84 @@ impl TypeChecker {
         }
     }
 
+    /// A lowercase name in a field type is a type parameter, and only the
+    /// declaration's own parameters are in scope: `# Entry(value: nt)` is a
+    /// misspelled type, not a generic record.
+    fn check_declared_type_variables(
+        &mut self,
+        type_name: &str,
+        params: &[Param],
+        variants: &[Variant],
+    ) {
+        fn collect<'a>(ty: &'a Ty, names: &mut Vec<&'a str>) {
+            match ty {
+                Ty::Var(name) if name != "_" => names.push(name),
+                Ty::App(constructor, args) => {
+                    collect(constructor, names);
+                    for argument in args {
+                        collect(argument, names);
+                    }
+                }
+                Ty::Arrow(input, output) => {
+                    collect(input, names);
+                    collect(output, names);
+                }
+                Ty::Ref(inner) | Ty::MutRef(inner) | Ty::Shared(inner) | Ty::Optional(inner) => {
+                    collect(inner, names);
+                }
+                _ => {}
+            }
+        }
+        let declared = params
+            .iter()
+            .filter(|param| param.ty.is_none())
+            .map(|param| param.name.as_str())
+            .collect::<BTreeSet<_>>();
+        let mut used = Vec::new();
+        for ty in params.iter().filter_map(|param| param.ty.as_ref()).chain(
+            variants
+                .iter()
+                .flat_map(|variant| variant.fields.iter().map(|field| &field.ty)),
+        ) {
+            collect(ty, &mut used);
+        }
+        let mut reported = BTreeSet::new();
+        for name in used {
+            if declared.contains(name) || !reported.insert(name) {
+                continue;
+            }
+            let capitalized = name
+                .chars()
+                .next()
+                .map(|first| {
+                    first
+                        .to_uppercase()
+                        .chain(name.chars().skip(1))
+                        .collect::<String>()
+                })
+                .unwrap_or_default();
+            let suggestion = if self.types.contains(&capitalized) {
+                Some(capitalized)
+            } else {
+                name_hints::closest_spelling(name, self.types.iter().map(String::as_str))
+                    .map(str::to_string)
+            };
+            let hint = suggestion.map_or_else(String::new, |type_name| {
+                format!("; did you mean `{type_name}`?")
+            });
+            self.error(format!(
+                "type `{type_name}` uses `{name}`, which is not one of its type parameters; \
+                 a lowercase name in a type is a parameter the declaration must list, \
+                 as in `# Box(a) = Box(value: a)`{hint}"
+            ));
+        }
+    }
+
     pub(super) fn check_statement_annotations(&mut self, statement: &Stmt) {
         match statement {
             Stmt::Defn(definition) => self.check_definition_annotations(definition),
             Stmt::TypeDecl(TypeDecl::ADT {
+                name,
                 params,
                 variants,
                 methods,
@@ -217,6 +295,7 @@ impl TypeChecker {
                 self.annotation_environment.parameters.insert("Self".into());
                 self.check_parameter_annotations(params);
                 self.check_variant_annotations(variants);
+                self.check_declared_type_variables(name, params, variants);
                 for method in methods {
                     self.check_definition_annotations(method);
                 }
