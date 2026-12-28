@@ -1,0 +1,7 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: type `Person` has no field `nme` or method with that name; did you mean `name`?
+# Person(name: String, age: Int)
+
+= ada = Person(name = "Ada", age = 36)
+= label = ada.nme

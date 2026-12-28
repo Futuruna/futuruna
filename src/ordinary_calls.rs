@@ -1014,7 +1014,15 @@ impl TypeChecker {
         ) {
             self.builtin_method_hint(base, field)
         } else {
-            String::new()
+            owner
+                .as_deref()
+                .and_then(|owner| self.type_fields.get(owner))
+                .and_then(|fields| {
+                    crate::name_hints::closest_spelling(field, fields.iter().map(String::as_str))
+                })
+                .map_or_else(String::new, |candidate| {
+                    format!("; did you mean `{candidate}`?")
+                })
         };
         self.error_at_expr(
             expression,
