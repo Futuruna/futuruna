@@ -1,0 +1,11 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: non-exhaustive match on `Color`: an unguarded pattern is required for every possible value; no unguarded arm matches `Blue`
+# Color = Red | Green | Blue
+
+> name(c: Color) -> String {
+    match c {
+        | Red -> "r"
+        | Green -> "g"
+    }
+}

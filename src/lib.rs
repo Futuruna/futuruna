@@ -65785,19 +65785,81 @@ impl TypeChecker {
             0,
         ) {
             Some(true) => {}
-            Some(false) => self.error_at_expr(
-                expression,
-                format!(
-                "non-exhaustive match{}: an unguarded pattern is required for every possible value",
-                subject_type.map(|name| format!(" on `{name}`")).unwrap_or_default(),
-            ),
-            ),
+            Some(false) => {
+                let missing = self.match_missing_root_variants(subject_type, arms);
+                let missing = if missing.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "; no unguarded arm matches {}",
+                        missing
+                            .iter()
+                            .map(|name| format!("`{name}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
+                self.error_at_expr(
+                    expression,
+                    format!(
+                        "non-exhaustive match{}: an unguarded pattern is required for every possible value{missing}",
+                        subject_type.map(|name| format!(" on `{name}`")).unwrap_or_default(),
+                    ),
+                )
+            }
             None => self.error_at_expr(
                 expression,
                 "match coverage analysis exceeded its limit; add an unguarded fallback pattern"
                     .to_string(),
             ),
         }
+    }
+
+    /// The subject type's variants that no unguarded arm names at its root,
+    /// in declaration order. Empty when a catch-all arm exists or the gap is
+    /// inside a variant's fields.
+    fn match_missing_root_variants(
+        &self,
+        subject_type: Option<&str>,
+        arms: &[MatchArm],
+    ) -> Vec<String> {
+        let patterns = arms
+            .iter()
+            .filter(|arm| arm.guard.is_none())
+            .map(|arm| Self::coverage_pattern(&arm.pat))
+            .collect::<Vec<_>>();
+        if patterns
+            .iter()
+            .any(|pattern| matches!(pattern, Pat::Wild | Pat::Var(_)))
+        {
+            return Vec::new();
+        }
+        let owner = subject_type
+            .and_then(Self::canonical_nominal_owner)
+            .or_else(|| {
+                arms.iter()
+                    .find_map(|arm| match Self::coverage_pattern(&arm.pat) {
+                        Pat::Con(name, _) | Pat::NamedCon(name, _) => {
+                            self.unique_constructor_parent(name)
+                        }
+                        _ => None,
+                    })
+            });
+        let Some(variants) = owner.and_then(|owner| self.type_variants.get(&owner)) else {
+            return Vec::new();
+        };
+        variants
+            .iter()
+            .filter(|variant| {
+                !patterns.iter().any(|pattern| match pattern {
+                    Pat::Con(name, _) | Pat::NamedCon(name, _) => {
+                        bare_constructor_name(name) == variant.as_str()
+                    }
+                    _ => false,
+                })
+            })
+            .cloned()
+            .collect()
     }
 
     /// Whether the unguarded candidates' head patterns cover every argument
