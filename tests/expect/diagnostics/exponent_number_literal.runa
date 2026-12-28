@@ -1,0 +1,6 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `2.5e10` uses exponent notation, which Futuruna numbers do not have; write `25000000000.0`
+-- expect-stderr: `1e300` uses exponent notation, which Futuruna numbers do not have; compute it, as in `1.0 * pow(10.0, 300.0)`
+= distance = 2.5e10
+= huge = 1e300

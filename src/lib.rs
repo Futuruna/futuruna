@@ -2143,6 +2143,9 @@ impl Lexer {
                 written,
             );
         }
+        if let Some(token) = self.exponent_literal(&written, line, col) {
+            return token;
+        }
         let digits = written.replace('_', "");
         let whole = digits.split('.').next().unwrap_or_default();
         if whole.len() > 1 && whole.starts_with('0') {
@@ -2163,6 +2166,58 @@ impl Lexer {
             TokenKind::Int_
         };
         Token::new(kind, digits, line, col).with_source_text(written)
+    }
+
+    /// `2.5e10` is not a number in Futuruna: the `e` starts a name. Consume
+    /// the exponent and name the number the author meant.
+    fn exponent_literal(&mut self, written: &str, line: usize, col: usize) -> Option<Token> {
+        if !matches!(self.peek(), Some('e' | 'E')) {
+            return None;
+        }
+        let sign = usize::from(matches!(self.peek_at(1), Some('+' | '-')));
+        let exponent_digits = (1 + sign..)
+            .take_while(|&i| self.peek_at(i).is_some_and(|c| c.is_ascii_digit()))
+            .count();
+        let end = 1 + sign + exponent_digits;
+        if exponent_digits == 0
+            || self
+                .peek_at(end)
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        {
+            return None;
+        }
+        let exponent: String = (1..end).filter_map(|i| self.peek_at(i)).collect();
+        let literal = format!("{written}{}{exponent}", self.peek()?);
+        let value = format!("{}e{exponent}", written.replace('_', ""))
+            .parse::<f64>()
+            .ok()?;
+        for _ in 0..end {
+            self.advance();
+        }
+        let plain = format!("{value:?}");
+        let suggestion = if value.is_finite() && plain.len() <= 24 && !plain.contains('e') {
+            format!("write `{plain}`")
+        } else {
+            let mantissa = if written.contains('.') {
+                written.to_string()
+            } else {
+                format!("{written}.0")
+            };
+            let exponent = exponent.trim_start_matches('+');
+            format!("compute it, as in `{mantissa} * pow(10.0, {exponent}.0)`")
+        };
+        Some(
+            Token::new(
+                TokenKind::Invalid,
+                format!(
+                    "`{literal}` uses exponent notation, which Futuruna numbers do not have; \
+                     {suggestion}"
+                ),
+                line,
+                col,
+            )
+            .with_source_text(literal),
+        )
     }
 
     pub fn read_string(&mut self) -> String {
