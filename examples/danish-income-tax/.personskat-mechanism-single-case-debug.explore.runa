@@ -1,0 +1,57 @@
+@ sprog da
+
+@ importer ./personskat - income - cliffs - 200k.explore
+
+? explore personskat_mechanism_single_case_debug {
+    from {
+        context = Personskat200kAuditConfiguration(
+            skatteår = 2026,
+            kommune = København,
+            betaler_kirkeskat = Falskt,
+            lønstigning_kroner = 100,
+            personfradrag_alder_status = Fyldt18EllerGift,
+            har_anden_personlig_indkomst = Falskt,
+            har_erhvervsbefordring = Falskt,
+            har_ligningsfradrag = Falskt,
+            har_pension = Falskt,
+            har_kapitalindkomst = Falskt,
+            har_aktieavance = Falskt,
+            har_udenlandske_sociale_bidrag = Falskt,
+            har_cfc_indkomst = Falskt,
+            skatteforhold = StandardSkatteforhold,
+            underskudsforhold = StandardUnderskudsforhold,
+            har_ægtefælle = Falskt,
+            har_ejendomsskatter = Falskt,
+            har_fremført_negativ_aktieskat = Falskt,
+            har_ligningslov33 = Falskt,
+            har_ligningslov33a = Falskt,
+            har_årsopgørelse = Falskt
+        )
+        before in range(0, 1)
+    }
+
+    to after = before + 1
+
+    where before personskat_200k_audit_configuration_understøttet(context) &&
+    personskat_200k_audit_observation(
+        personskat_200k_audit_løntrin_til_bruttoløn_kroner(before, context),
+        context
+    ).input_gyldigt
+    where after personskat_200k_audit_observation(
+        personskat_200k_audit_løntrin_til_bruttoløn_kroner(after, context),
+        context
+    ).input_gyldigt
+
+    find all
+
+    mechanisms debug_path for selected from personskat_200k_audit_vurder_100_kroner_trin
+
+    results mechanism_starter_support from mechanisms debug_path {
+        group by [signature_id]
+        aggregate [
+            starters = count_distinct((context, before)),
+            cases = count_distinct(case_id)
+        ]
+        select [signature_id, starters, cases]
+    }
+}
