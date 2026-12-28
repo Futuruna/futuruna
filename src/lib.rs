@@ -77,6 +77,7 @@ pub mod migrate;
 #[doc(hidden)]
 #[allow(dead_code)]
 pub mod logic_search;
+mod name_hints;
 mod open_inputs;
 mod ordinary_calls;
 mod ordinary_declarations;
@@ -64256,12 +64257,12 @@ impl TypeChecker {
                     };
                     let hint = match name.as_str() {
                         "null" | "nil" | "undefined" => {
-                            "; an absent value is `None`, of type `Option(a)`"
+                            "; an absent value is `None`, of type `Option(a)`".to_string()
                         }
                         "console" | "System" | "fmt" | "println" | "echo" => {
-                            "; output is an effect, as in `@ print(text)`"
+                            "; output is an effect, as in `@ print(text)`".to_string()
                         }
-                        _ => "",
+                        _ => self.undefined_name_hint(name),
                     };
                     self.error_at_expr(
                         expr,
@@ -64724,7 +64725,11 @@ impl TypeChecker {
                         } else {
                             "function"
                         };
-                        self.error_at_expr(func, format!("undefined {} `{}`", symbol_kind, name));
+                        let hint = self.undefined_name_hint(name);
+                        self.error_at_expr(
+                            func,
+                            format!("undefined {} `{}`{}", symbol_kind, name, hint),
+                        );
                     }
                 } else {
                     self.check_expr(func, _in_fn);

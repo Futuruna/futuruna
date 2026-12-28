@@ -1,0 +1,11 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: undefined variable `nam`; did you mean `name`?
+-- expect-stderr: undefined function `lenght`; did you mean `length`?
+-- expect-stderr: undefined constructor `Gren`; did you mean `Green`?
+# Color = Red | Green
+
+= name = "Ada"
+= greeting = "hi " + nam
+= size = lenght([1, 2])
+= color = Gren

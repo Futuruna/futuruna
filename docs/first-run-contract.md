@@ -63,7 +63,9 @@ by `runa expect tests/expect`, and selected first-hour mistakes are also
 checked directly by `./scripts/first-run-canary.sh`. The covered cases include:
 
 - common syntax mistakes such as `=>` where `->` is required
-- undefined names and wrong arity
+- undefined names and wrong arity; a misspelled name suggests the closest name
+  in scope, and a method-style call such as `xs.len()` on a list or string
+  names the function to call instead, `length(xs)`
 - missing local imports
 - private qualified import member access that should suggest `@ export` instead
   of leaking rustc privacy errors

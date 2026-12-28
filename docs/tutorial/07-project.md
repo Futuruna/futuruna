@@ -131,6 +131,7 @@ runa check src/main.runa   # Full frontend + generated Rust validation
 runa check --frontend src/main.runa # Fast frontend-only feedback
 runa emit src/main.runa    # Show generated Rust
 runa test                  # Run all tests/*.runa
+runa test tests/tax.runa   # Run one test file
 ```
 
 `runa build FILE` names the binary after the source file and writes it to the

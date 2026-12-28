@@ -1008,9 +1008,17 @@ impl TypeChecker {
         if tuple_size.is_none() && self.ordinary_bound_method_available(field) {
             return;
         }
+        let hint = if matches!(
+            owner.as_deref(),
+            Some("Int" | "Float" | "Bool" | "String" | "Char" | "List" | "Map" | "Set")
+        ) {
+            self.builtin_method_hint(base, field)
+        } else {
+            String::new()
+        };
         self.error_at_expr(
             expression,
-            format!("type `{type_name}` has no field `{field}` or method with that name"),
+            format!("type `{type_name}` has no field `{field}` or method with that name{hint}"),
         );
     }
 

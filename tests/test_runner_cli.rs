@@ -75,6 +75,33 @@ fn parallel_test_runner_buffers_results_in_filename_order() {
 }
 
 #[test]
+fn test_runner_runs_one_named_file_and_rejects_other_files() {
+    let dir = temp_test_dir();
+    std::fs::write(dir.join("a.runa"), "@ print(\"alpha\")\n").expect("write a fixture");
+    std::fs::write(dir.join("b.runa"), "| one: 1 -> 1 == 2\n? one\n")
+        .expect("write failing sibling");
+    std::fs::write(dir.join("notes.txt"), "not a test\n").expect("write text file");
+
+    let file = dir.join("a.runa");
+    let output = run(&["test", file.to_str().expect("UTF-8 fixture path")]);
+    let text = dir.join("notes.txt");
+    let rejected = run(&["test", text.to_str().expect("UTF-8 fixture path")]);
+    std::fs::remove_dir_all(&dir).ok();
+
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "alpha\n");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("running 1 test from"));
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr)
+        .contains("is neither a directory nor a .runa file"));
+}
+
+#[test]
 fn test_runner_rejects_zero_jobs() {
     let output = run(&["test", "--jobs", "0"]);
     assert!(!output.status.success());

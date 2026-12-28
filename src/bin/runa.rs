@@ -969,6 +969,7 @@ fn main_inner() {
                 eprintln!("  runa expect tests/expect    Run compiler expectation cases");
                 eprintln!("  runa test                   Run all tests");
                 eprintln!("  runa test --run             Run all tests (compiled)");
+                eprintln!("  runa test tests/tax.runa    Run one test file");
                 eprintln!("  runa test --jobs 4 examples/my-corpus");
                 eprintln!("  runa test --kind scenario --jobs 4 examples/my-corpus");
                 eprintln!("  runa stress-gen 100 --seed 42 --save-failures /tmp/futuruna-diff");
@@ -1610,7 +1611,7 @@ const CALCULATION_XLSX_TEXT_CHUNK_LIMIT: usize = 30_000;
 const CALCULATION_XLSX_STRING_HELP: &str = "For empty text, enter \"\" (two double quotes). Clearing a cell means no value. For text starting with a double quote, use JSON string quoting.";
 const SOURCE_GRAPH_SNAPSHOT_VERSION: u32 = 1;
 const CALCULATION_CONTRACT_CACHE_VERSION: u32 = 5;
-const CHECK_ARTIFACT_CACHE_VERSION: u32 = 1;
+const CHECK_ARTIFACT_CACHE_VERSION: u32 = 2;
 const NATIVE_ARTIFACT_CACHE_VERSION: u32 = 1;
 const COMPILER_FINGERPRINT_CACHE_VERSION: u32 = 1;
 const RUSTC_INCREMENTAL_CACHE_VERSION: u32 = 2;
@@ -7461,23 +7462,27 @@ fn run_source(source: &str, filename: &str, use_prelude: bool) {
     let mut parser = Parser::new(tokens, source);
     match parser.parse_program() {
         Ok(user_stmts) => {
+            // The banner counts the file's own declarations, not the prelude's.
+            let stmt_count = user_stmts.len();
+            let fn_count = user_stmts
+                .iter()
+                .filter(|s| matches!(s, Stmt::Defn(Defn::Fn { .. })))
+                .count();
+            let type_count = user_stmts
+                .iter()
+                .filter(|s| matches!(s, Stmt::TypeDecl(_)))
+                .count();
+            let rule_count = user_stmts
+                .iter()
+                .filter(|s| matches!(s, Stmt::Rule(_)))
+                .count();
+
             // Prepend standard prelude (types + utility functions)
             let stmts = if use_prelude {
                 prepend_prelude(parse_prelude(), &user_stmts)
             } else {
                 user_stmts
             };
-
-            let stmt_count = stmts.len();
-            let fn_count = stmts
-                .iter()
-                .filter(|s| matches!(s, Stmt::Defn(Defn::Fn { .. })))
-                .count();
-            let type_count = stmts
-                .iter()
-                .filter(|s| matches!(s, Stmt::TypeDecl(_)))
-                .count();
-            let rule_count = stmts.iter().filter(|s| matches!(s, Stmt::Rule(_))).count();
 
             eprintln!(
                 "runa: parsed {} ({} statements: {} functions, {} types, {} rules)",
@@ -11680,8 +11685,19 @@ fn parse_test_file_kind(raw: &str) -> Result<TestFileKind, String> {
 
 fn collect_test_paths(dir: &str, kind: TestFileKind) -> Vec<std::path::PathBuf> {
     let path = std::path::Path::new(dir);
+    if path.is_file()
+        && path
+            .extension()
+            .is_some_and(|extension| extension == "runa")
+    {
+        // A file named on the command line is the suite, whatever its kind.
+        return vec![path.to_path_buf()];
+    }
     if !path.is_dir() {
-        status_eprintln!("\x1b[1;31merror\x1b[0m: '{}' is not a directory", dir);
+        status_eprintln!(
+            "\x1b[1;31merror\x1b[0m: '{}' is neither a directory nor a .runa file",
+            dir
+        );
         std::process::exit(1);
     }
 
@@ -11959,11 +11975,17 @@ fn run_tests(dir: &str, use_prelude: bool, compile_mode: bool, jobs: usize, kind
     } else {
         format!(" with {worker_count} jobs")
     };
+    let source_label = if Path::new(dir).is_dir() {
+        format!("{dir}/")
+    } else {
+        dir.to_string()
+    };
     status_eprintln!(
-        "\x1b[1m{}\x1b[0m: running {} tests from {}/{}\n",
+        "\x1b[1m{}\x1b[0m: running {} test{} from {}{}\n",
         mode_label,
         total,
-        dir,
+        if total == 1 { "" } else { "s" },
+        source_label,
         jobs_label
     );
 
@@ -22652,20 +22674,21 @@ fn check_source(
                 build_source_graph_snapshot(filename, source, &user_stmts, use_prelude)
             });
             trace_compiler_timing("source graph", source_graph_start.elapsed());
+            // The summary counts the file's own declarations, not the prelude's.
+            let stmt_count = user_stmts.len();
+            let fn_count = user_stmts
+                .iter()
+                .filter(|s| matches!(s, Stmt::Defn(Defn::Fn { .. })))
+                .count();
+            let type_count = user_stmts
+                .iter()
+                .filter(|s| matches!(s, Stmt::TypeDecl(_)))
+                .count();
             let stmts = if use_prelude {
                 prepend_prelude(parse_prelude(), &user_stmts)
             } else {
                 user_stmts
             };
-            let stmt_count = stmts.len();
-            let fn_count = stmts
-                .iter()
-                .filter(|s| matches!(s, Stmt::Defn(Defn::Fn { .. })))
-                .count();
-            let type_count = stmts
-                .iter()
-                .filter(|s| matches!(s, Stmt::TypeDecl(_)))
-                .count();
 
             // Pre-codegen type checking (M16): catch errors before Rust codegen
             let type_check_start = Instant::now();

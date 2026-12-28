@@ -1,0 +1,8 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: type `List(Int)` has no field `len` or method with that name; functions take the value first: `length(xs)`
+-- expect-stderr: type `String` has no field `upper` or method with that name; functions take the value first: `to_upper(word)`
+= xs = [1, 2, 3]
+= word = "abc"
+= count = xs.len()
+= loud = word.upper()
