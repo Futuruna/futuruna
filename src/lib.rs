@@ -15101,6 +15101,9 @@ pub struct Env {
     /// instance. Child lexical scopes inherit it; a new inline or qualified
     /// module replaces it before registration.
     runtime_declaration_env: Option<RuntimeDeclarationEnv>,
+    /// Escaped lexical closures retain the completed declaration snapshot
+    /// without changing their captured bindings or lexical parent chain.
+    runtime_declaration_owner: Option<Rc<Env>>,
 }
 
 impl Env {
@@ -15111,6 +15114,7 @@ impl Env {
             parent: None,
             runtime_namespace: None,
             runtime_declaration_env: None,
+            runtime_declaration_owner: None,
         }
     }
 
@@ -15121,6 +15125,7 @@ impl Env {
             parent: Some(Rc::new(self.clone())),
             runtime_namespace: self.runtime_namespace.clone(),
             runtime_declaration_env: self.runtime_declaration_env.clone(),
+            runtime_declaration_owner: self.runtime_declaration_owner.clone(),
         }
     }
 
@@ -15133,6 +15138,7 @@ impl Env {
             parent: Some(Rc::clone(self_rc)),
             runtime_namespace: self_rc.runtime_namespace.clone(),
             runtime_declaration_env: self_rc.runtime_declaration_env.clone(),
+            runtime_declaration_owner: self_rc.runtime_declaration_owner.clone(),
         }
     }
 
@@ -15425,6 +15431,17 @@ impl RuntimeNamespace {
         self.semantic_key == other.semantic_key
     }
 
+    fn has_lexical_ancestor(&self, ancestor: &Self) -> bool {
+        let mut parent = self.state.borrow().parent.clone();
+        while let Some(namespace) = parent {
+            if Rc::ptr_eq(&namespace.state, &ancestor.state) {
+                return true;
+            }
+            parent = namespace.state.borrow().parent.clone();
+        }
+        false
+    }
+
     fn constructor_source(&self, name: &str) -> Option<Rc<str>> {
         if let Some((value_name, source)) = &self.constructor_value_source {
             if value_name == name {
@@ -15604,6 +15621,9 @@ impl RuntimeNamespaceState {
 
 #[derive(Debug, Clone)]
 struct RuntimeQualifiedModuleInstance {
+    // The weak witness prevents allocation-address reuse while cached, but
+    // does not keep the importing namespace alive.
+    parent: Weak<RefCell<RuntimeNamespaceState>>,
     namespace: RuntimeNamespace,
     bindings: Rc<HashMap<String, Value>>,
     declaration_env: Rc<Env>,
@@ -15800,7 +15820,7 @@ pub struct Interpreter {
     /// Qualified module instances are cached by parent namespace, alias, and
     /// source. Each alias is a distinct nominal namespace; repeating the same
     /// alias in one parent is idempotent.
-    runtime_qualified_modules: BTreeMap<(String, String, String), RuntimeQualifiedModuleInstance>,
+    runtime_qualified_modules: BTreeMap<(usize, String, String), RuntimeQualifiedModuleInstance>,
     /// Canonical source paths currently being initialized. Completion is
     /// namespace-local, but cycle detection spans the active import stack.
     runtime_active_import_paths: BTreeSet<String>,
@@ -16258,6 +16278,20 @@ impl Interpreter {
         declaration_env.clear();
     }
 
+    fn finish_module_declaration_env(
+        &mut self,
+        declaration_env: &RuntimeDeclarationEnv,
+        env: &Env,
+    ) -> Rc<Env> {
+        let snapshot = self.refresh_runtime_declaration_env(declaration_env, env);
+        // The completed Scope and its exported values own this snapshot.
+        // Retaining it in the interpreter would keep every temporary inline
+        // module (and all of its imported values) alive forever.
+        self.runtime_declaration_env_snapshots
+            .remove(&declaration_env.identity());
+        snapshot
+    }
+
     fn registered_declaration_env(
         &self,
         declaration_env: &RuntimeDeclarationEnv,
@@ -16266,7 +16300,7 @@ impl Interpreter {
     ) -> Option<Env> {
         declaration_env
             .declaration_env()
-            .map(|env| env.as_ref().clone())
+            .map(|env| Env::child_rc(&env))
             .or_else(|| {
                 let _ = self.panic_or_ground_fail(format!(
                     "runtime {kind} `{name}` has no live declaration environment"
@@ -16282,7 +16316,45 @@ impl Interpreter {
             ));
             return None;
         };
-        self.registered_declaration_env(declaration_env, "function", name)
+        let mut env = self.registered_declaration_env(declaration_env, "function", name)?;
+        env.runtime_declaration_owner = captured.runtime_declaration_owner.clone();
+        Some(env)
+    }
+
+    fn retain_caller_declaration_owner(&self, declaration: &mut Env, caller: &Env) {
+        if declaration.runtime_declaration_owner.is_some()
+            || caller.runtime_declaration_owner.is_none()
+        {
+            return;
+        }
+        let caller_namespace = self.namespace_for_env(caller);
+        let declaration_namespace = self.namespace_for_env(declaration);
+        if Rc::ptr_eq(&caller_namespace.state, &declaration_namespace.state)
+            || caller_namespace.has_lexical_ancestor(&declaration_namespace)
+        {
+            // Only lifetime ownership is inherited; callable lookup and value
+            // bindings continue to use the callee's declaration environment.
+            declaration.runtime_declaration_owner = caller.runtime_declaration_owner.clone();
+        }
+    }
+
+    fn capture_declaration_context(env: &Env) -> Rc<Env> {
+        let Some(snapshot) = env
+            .runtime_declaration_env
+            .as_ref()
+            .and_then(RuntimeDeclarationEnv::declaration_env)
+        else {
+            return Rc::new(env.clone());
+        };
+        if env.runtime_declaration_owner.is_none() {
+            return snapshot;
+        }
+        // Results own declarations and lexical ancestors, not the temporary
+        // call frame. In particular a method returning its receiver must not
+        // retain a chain of earlier receivers through successive `self` slots.
+        let mut context = Env::child_rc(&snapshot);
+        context.runtime_declaration_owner = env.runtime_declaration_owner.clone();
+        Rc::new(context)
     }
 
     fn runtime_constructor_value(
@@ -17900,9 +17972,21 @@ impl Interpreter {
         let module_key = format!("{}#{}", canonical, imported.content_hash());
         // The alias is part of runtime instance identity. Importing the same
         // source as `A` and `B` creates isolated registries; repeating `A` is
-        // idempotent only inside this parent namespace.
+        // idempotent only inside this parent instance. The nominal declaration
+        // path is shared by repeated inline module evaluations and must not
+        // serve as their runtime cache identity.
+        loop {
+            let previous_len = self.runtime_qualified_modules.len();
+            self.runtime_qualified_modules
+                .retain(|_, instance| instance.parent.strong_count() != 0);
+            if self.runtime_qualified_modules.len() == previous_len {
+                break;
+            }
+            // Removing a parent import can release the last owner of another
+            // cached import's parent, regardless of allocation-address order.
+        }
         let cache_key = (
-            parent_namespace.identity_key(),
+            Rc::as_ptr(&parent_namespace.state) as usize,
             module_name.to_string(),
             module_key.clone(),
         );
@@ -17986,7 +18070,7 @@ impl Interpreter {
             }
 
             let module_closure_env =
-                interpreter.refresh_runtime_declaration_env(&module_declaration_env, &module_env);
+                interpreter.finish_module_declaration_env(&module_declaration_env, &module_env);
             module_namespace.install_declaration_env(&module_closure_env);
             let mut bindings = HashMap::new();
             for (name, value) in module_env.bindings.iter() {
@@ -18024,6 +18108,7 @@ impl Interpreter {
             }
             let bindings = Rc::new(bindings);
             let instance = RuntimeQualifiedModuleInstance {
+                parent: Rc::downgrade(&parent_namespace.state),
                 namespace: module_namespace.clone(),
                 bindings: bindings.clone(),
                 declaration_env: module_closure_env.clone(),
@@ -18142,6 +18227,9 @@ impl Interpreter {
                 let declaration_call_env =
                     self.registered_declaration_env(&declaration_env, "method", field)?;
                 let mut method_env = declaration_call_env.child();
+                if let Some(receiver) = self.runtime_value_declaration_env(obj_val) {
+                    self.retain_caller_declaration_owner(&mut method_env, &receiver);
+                }
                 method_env.set_runtime_namespace(owner);
                 method_env.set("self".to_string(), obj_val.clone());
                 if let Some((_, _, bindings)) = self.runtime_rule_scope_value_parts(obj_val) {
@@ -18196,6 +18284,9 @@ impl Interpreter {
 
         method_body_params.map(|(body, params, owner, declaration_call_env)| {
             let mut method_env = declaration_call_env.child();
+            if let Some(receiver) = self.runtime_value_declaration_env(obj_val) {
+                self.retain_caller_declaration_owner(&mut method_env, &receiver);
+            }
             method_env.set_runtime_namespace(owner);
             method_env.set("self".to_string(), obj_val.clone());
             if let Some((_, _, bindings)) = self.runtime_rule_scope_value_parts(obj_val) {
@@ -20892,7 +20983,7 @@ impl Interpreter {
             return Value::Unit;
         }
         let module_closure_env =
-            self.refresh_runtime_declaration_env(&module_declaration_env, &module_env);
+            self.finish_module_declaration_env(&module_declaration_env, &module_env);
         module_namespace.install_declaration_env(&module_closure_env);
         let mut bindings: HashMap<_, _> = module_env
             .bindings
@@ -21004,19 +21095,110 @@ impl Interpreter {
         }
     }
 
+    fn capture_value_declaration_env(
+        namespace: &RuntimeNamespace,
+        existing: Option<&Rc<Env>>,
+        context: &Rc<Env>,
+    ) -> Option<Rc<Env>> {
+        let Some(context_namespace) = context.runtime_namespace.as_ref() else {
+            return existing.cloned();
+        };
+        if Rc::ptr_eq(&namespace.state, &context_namespace.state) {
+            return Some(context.clone());
+        }
+        if namespace.has_lexical_ancestor(context_namespace)
+            || context_namespace.has_lexical_ancestor(namespace)
+        {
+            let declaration = existing.cloned().or_else(|| namespace.declaration_env())?;
+            let mut owner = Env::child_rc(&declaration);
+            owner.runtime_declaration_owner = Some(context.clone());
+            return Some(Rc::new(owner));
+        }
+        existing.cloned()
+    }
+
     fn capture_module_value(value: &Value, module_env: &Rc<Env>) -> Value {
         match value {
+            Value::Scope {
+                name,
+                bindings,
+                namespace,
+                declaration_env,
+            } if module_env
+                .runtime_namespace
+                .as_ref()
+                .is_some_and(|parent| namespace.has_lexical_ancestor(parent)) =>
+            {
+                // An escaped nested module can call its parent's private
+                // helpers. Retain that completed parent only on the exported
+                // value, never inside the child's declaration snapshot: the
+                // parent snapshot already contains the child module.
+                let mut captured = Env::child_rc(declaration_env);
+                captured.runtime_declaration_owner = Some(module_env.clone());
+                Value::Scope {
+                    name: name.clone(),
+                    bindings: bindings.clone(),
+                    namespace: namespace.clone(),
+                    declaration_env: Rc::new(captured),
+                }
+            }
             Value::Closure {
-                name: Some(name),
+                name,
                 params,
                 body,
-                ..
-            } => Value::Closure {
-                name: Some(name.clone()),
-                params: params.clone(),
-                body: body.clone(),
-                env: module_env.as_ref().clone(),
-            },
+                env: captured,
+            } => {
+                let owner = captured.runtime_declaration_env.as_ref().and_then(|slot| {
+                    if module_env
+                        .runtime_declaration_env
+                        .as_ref()
+                        .is_some_and(|module_slot| module_slot.identity() == slot.identity())
+                    {
+                        Some(module_env.clone())
+                    } else if captured
+                        .runtime_namespace
+                        .as_ref()
+                        .zip(module_env.runtime_namespace.as_ref())
+                        .is_some_and(|(value, context)| {
+                            Rc::ptr_eq(&value.state, &context.state)
+                                || value.has_lexical_ancestor(context)
+                                || context.has_lexical_ancestor(value)
+                        })
+                    {
+                        let mut owner = Env::child_rc(&slot.declaration_env()?);
+                        owner.runtime_declaration_owner = Some(module_env.clone());
+                        Some(Rc::new(owner))
+                    } else {
+                        // Re-exporting a callback through an unrelated module
+                        // keeps its own declaration slot and any ancestors it
+                        // already owns. An ancestor owner is not the callback's
+                        // declaration environment.
+                        let mut owner = Env::child_rc(&slot.declaration_env()?);
+                        owner.runtime_declaration_owner =
+                            captured.runtime_declaration_owner.clone();
+                        Some(Rc::new(owner))
+                    }
+                });
+                let mut captured = if name.is_some() {
+                    owner
+                        .as_ref()
+                        .map(Env::child_rc)
+                        .unwrap_or_else(|| captured.clone())
+                } else {
+                    captured.clone()
+                };
+                captured.runtime_declaration_owner = if name.is_some() {
+                    owner.and_then(|owner| owner.runtime_declaration_owner.clone())
+                } else {
+                    owner
+                };
+                Value::Closure {
+                    name: name.clone(),
+                    params: params.clone(),
+                    body: body.clone(),
+                    env: captured,
+                }
+            }
             Value::List(values) => Value::List(
                 values
                     .iter()
@@ -21051,7 +21233,7 @@ impl Interpreter {
                 namespace,
                 name,
                 arguments,
-                ..
+                declaration_env,
             } => Value::NamespacedConstructor {
                 namespace: namespace.clone(),
                 name: name.clone(),
@@ -21060,13 +21242,17 @@ impl Interpreter {
                     .map(|value| Self::capture_module_value(value, module_env))
                     .collect::<Vec<_>>()
                     .into(),
-                declaration_env: Some(module_env.clone()),
+                declaration_env: Self::capture_value_declaration_env(
+                    namespace,
+                    declaration_env.as_ref(),
+                    module_env,
+                ),
             },
             Value::NamespacedNamedConstructor {
                 namespace,
                 name,
                 fields,
-                ..
+                declaration_env,
             } => Value::NamespacedNamedConstructor {
                 namespace: namespace.clone(),
                 name: name.clone(),
@@ -21077,20 +21263,30 @@ impl Interpreter {
                     })
                     .collect::<Vec<_>>()
                     .into(),
-                declaration_env: Some(module_env.clone()),
+                declaration_env: Self::capture_value_declaration_env(
+                    namespace,
+                    declaration_env.as_ref(),
+                    module_env,
+                ),
             },
             Value::NamespacedBuiltin {
-                namespace, name, ..
+                namespace,
+                name,
+                declaration_env,
             } => Value::NamespacedBuiltin {
                 namespace: namespace.clone(),
                 name: name.clone(),
-                declaration_env: Some(module_env.clone()),
+                declaration_env: Self::capture_value_declaration_env(
+                    namespace,
+                    declaration_env.as_ref(),
+                    module_env,
+                ),
             },
             Value::NamespacedRuleScopeInstance {
                 namespace,
                 name,
                 bindings,
-                ..
+                declaration_env,
             } => Value::NamespacedRuleScopeInstance {
                 namespace: namespace.clone(),
                 name: name.clone(),
@@ -21102,7 +21298,11 @@ impl Interpreter {
                         })
                         .collect(),
                 ),
-                declaration_env: Some(module_env.clone()),
+                declaration_env: Self::capture_value_declaration_env(
+                    namespace,
+                    declaration_env.as_ref(),
+                    module_env,
+                ),
             },
             Value::Stream(values) => Value::Stream(
                 values
@@ -21331,7 +21531,7 @@ impl Interpreter {
             {
                 if self.rule_scope_has_rule_method(&namespace, name, method, arguments.len()) {
                     let declaration_env = self.runtime_value_declaration_env(&object_value);
-                    return self.eval_rule_scope_method(
+                    let result = self.eval_rule_scope_method(
                         &namespace,
                         name,
                         bindings,
@@ -21340,6 +21540,15 @@ impl Interpreter {
                         arguments,
                         env,
                     );
+                    return match declaration_env {
+                        Some(owner) if owner.runtime_declaration_owner.is_some() => {
+                            Self::capture_module_value(
+                                &result,
+                                &Self::capture_declaration_context(&owner),
+                            )
+                        }
+                        _ => result,
+                    };
                 }
             }
         }
@@ -21766,20 +21975,29 @@ impl Interpreter {
                             env: declaration_env,
                         }
                     } else {
-                        val.clone()
+                        match (val, env.runtime_declaration_env.as_ref()) {
+                            (Value::Scope { .. }, Some(slot)) => slot
+                                .declaration_env()
+                                .map(|owner| Self::capture_module_value(val, &owner))
+                                .unwrap_or_else(|| val.clone()),
+                            _ => val.clone(),
+                        }
                     }
                 }
                 // Then function registry (for recursion and cross-function calls)
                 else if let Some((owner, definition, declaration_env)) =
                     self.runtime_function(&namespace, name)
                 {
+                    let Some(captured) =
+                        self.registered_declaration_env(&declaration_env, "function", name)
+                    else {
+                        return Value::Unit;
+                    };
                     Value::Closure {
                         name: Some(name.clone()),
                         params: definition.params,
                         body: definition.body,
-                        env: Env::new()
-                            .with_runtime_namespace(owner)
-                            .with_runtime_declaration_env(declaration_env),
+                        env: captured.with_runtime_namespace(owner),
                     }
                 } else if let Some(owner) = self.global_rule_namespace(&namespace, name) {
                     self.runtime_registry_builtin(&owner, format!("rule:{}", name))
@@ -21938,44 +22156,16 @@ impl Interpreter {
                         .cloned()
                         .or_else(|| self.bind_method_value(&obj_val, field, env))
                         .unwrap_or_else(missing),
-                    // Scope field access: MyScope.field → look up field in scope bindings
+                    // Members retain their declaration scope, including the
+                    // parent of an escaped nested inline module.
                     Value::Scope {
                         bindings,
-                        namespace,
+                        declaration_env,
                         ..
-                    } => {
-                        if let Some(value) = bindings.get(field) {
-                            if let Value::Closure {
-                                name,
-                                params,
-                                body,
-                                env: closure_env,
-                            } = value
-                            {
-                                if name.is_some() {
-                                    let mut scope_env = if closure_env.bindings.is_empty()
-                                        && closure_env.parent.is_none()
-                                    {
-                                        env.child().with_runtime_namespace(namespace.clone())
-                                    } else {
-                                        closure_env.child()
-                                    };
-                                    for (binding_name, binding_value) in bindings.iter() {
-                                        scope_env.set(binding_name.clone(), binding_value.clone());
-                                    }
-                                    return Value::Closure {
-                                        name: name.clone(),
-                                        params: params.clone(),
-                                        body: body.clone(),
-                                        env: scope_env,
-                                    };
-                                }
-                            }
-                            value.clone()
-                        } else {
-                            missing()
-                        }
-                    }
+                    } => bindings
+                        .get(field)
+                        .map(|value| Self::capture_module_value(value, declaration_env))
+                        .unwrap_or_else(missing),
                     _ => self
                         .bind_method_value(&obj_val, field, env)
                         .unwrap_or_else(missing),
@@ -22169,11 +22359,13 @@ impl Interpreter {
                 // Arguments have already been evaluated in `call_env`.
                 let declaration_env = match name.as_ref() {
                     Some(name) => {
-                        let Some(declaration_env) = self.named_function_declaration_env(env, name)
+                        let Some(mut declaration_env) =
+                            self.named_function_declaration_env(env, name)
                         else {
                             self.checked_mechanism_exit_activation(traced_activation);
                             return Value::Unit;
                         };
+                        self.retain_caller_declaration_owner(&mut declaration_env, call_env);
                         Some(declaration_env)
                     }
                     None => None,
@@ -22201,7 +22393,14 @@ impl Interpreter {
                     self.eval(body, &call)
                 };
                 self.checked_mechanism_exit_activation(traced_activation);
-                result
+                if base_env.runtime_declaration_owner.is_some() {
+                    Self::capture_module_value(
+                        &result,
+                        &Self::capture_declaration_context(base_env),
+                    )
+                } else {
+                    result
+                }
             }
             Value::Builtin(ref name) => {
                 let namespace = self.runtime_root.clone();
@@ -22212,12 +22411,22 @@ impl Interpreter {
                 ref name,
                 ref declaration_env,
             } => {
-                let declaration_call_env = self.runtime_declaration_call_env(
+                let mut declaration_call_env = self.runtime_declaration_call_env(
                     namespace,
                     declaration_env.as_ref(),
                     call_env,
                 );
-                self.eval_builtin_in_namespace(namespace, name, args, &declaration_call_env)
+                self.retain_caller_declaration_owner(&mut declaration_call_env, call_env);
+                let result =
+                    self.eval_builtin_in_namespace(namespace, name, args, &declaration_call_env);
+                if declaration_call_env.runtime_declaration_owner.is_some() {
+                    Self::capture_module_value(
+                        &result,
+                        &Self::capture_declaration_context(&declaration_call_env),
+                    )
+                } else {
+                    result
+                }
             }
             Value::Constructor(name, existing) => {
                 // Partial application of constructor
@@ -66904,6 +67113,369 @@ starters first from mechanisms paths for node activation "{digest}" using values
         }
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    struct RuntimeImportCacheFixture(std::path::PathBuf);
+
+    impl RuntimeImportCacheFixture {
+        fn new() -> Self {
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let directory = std::env::temp_dir().join(format!(
+                "futuruna-import-cache-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            ));
+            std::fs::create_dir(&directory).unwrap();
+            std::fs::write(directory.join("input.txt"), "old").unwrap();
+            std::fs::write(directory.join("dependency.runa"), format!(
+                "@ export seed\n@ export read\n> initialize() -> String {{ @ read_file({:?}) }}\n= seed = initialize()\n> read(ignored: Int) -> String {{ seed }}\n",
+                directory.join("input.txt").to_string_lossy(),
+            )).unwrap();
+            std::fs::write(directory.join("wrapper.runa"),
+                "@ import Inner from ./dependency\n@ export seed\n@ export read\n= seed = Inner.seed\n> read(value: Int) -> String { Inner.read(value) }\n",
+            ).unwrap();
+            Self(directory)
+        }
+
+        fn interpreter(&self) -> Interpreter {
+            let mut interpreter = Interpreter::new();
+            interpreter.source_dir = Some(self.0.to_string_lossy().to_string());
+            interpreter
+        }
+    }
+
+    impl Drop for RuntimeImportCacheFixture {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn qualified_import_cache_separates_fresh_inline_instances_and_retains_callbacks() {
+        let fixture = RuntimeImportCacheFixture::new();
+        let source = format!(
+            r#"
+> make_reader() -> Int -> String {{
+    > module Parent {{
+        > reader() -> Int -> String {{
+            @ import Lib from ./dependency
+            Lib.read
+        }}
+    }}
+    Parent.reader()
+}}
+= earlier_reader = make_reader()
+= before = earlier_reader(0)
+@ append_file({:?}, "new")
+= later_reader = make_reader()
+= after = later_reader(0)
+= earlier_again = earlier_reader(0)
+"#,
+            fixture.0.join("input.txt").to_string_lossy()
+        );
+        let statements = parse_test_program(&source).unwrap();
+        let mut interpreter = fixture.interpreter();
+        let mut env = interpreter.default_env();
+        interpreter.run_program(&statements, &mut env);
+        for (name, expected) in [
+            ("before", "old"),
+            ("after", "oldnew"),
+            ("earlier_again", "old"),
+        ] {
+            assert_eq!(
+                env.get(name).map(ToString::to_string),
+                Some(expected.to_string()),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn completed_module_callbacks_keep_their_lexical_declarations() {
+        for wrapped in [false, true] {
+            for callback in [
+                "Local.read",
+                "Local.reader()",
+                "Local.anonymous",
+                "Local.lambda()",
+                "Local.Child.read",
+                "Local.Child.reader()",
+                "Local.Child.lambda()",
+                "Local.child_reader()",
+            ] {
+                let source = format!(
+                    r#"
+> wrap(callback: Int -> Int) -> Int -> Int {{
+    > module Wrapper {{ = saved = callback }}
+    Wrapper.saved
+}}
+> make(seed: Int) -> Int -> Int {{
+    > module Local {{
+        > read(x: Int) -> Int {{ seed + x }}
+        > reader() -> Int -> Int {{ read }}
+        = anonymous = |x| read(x)
+        > lambda() -> Int -> Int {{ |x| read(x) }}
+        > parent_read(x: Int) -> Int {{ seed + x }}
+        > module Child {{
+            > read(x: Int) -> Int {{ parent_read(x) }}
+            > reader() -> Int -> Int {{ read }}
+            > lambda() -> Int -> Int {{ |x| read(x) }}
+        }}
+        > child_reader() -> Int -> Int {{ Child.read }}
+    }}
+    {callback}
+}}
+= earlier = {earlier}
+= later = {later}
+= first = earlier(1)
+= second = later(1)
+= again = earlier(2)
+"#,
+                    earlier = if wrapped { "wrap(make(3))" } else { "make(3)" },
+                    later = if wrapped { "wrap(make(7))" } else { "make(7)" },
+                );
+                let statements = parse_test_program(&source).unwrap();
+                let mut interpreter = Interpreter::new();
+                let mut env = interpreter.default_env();
+                interpreter.run_program(&statements, &mut env);
+                for (name, expected) in [("first", 4), ("second", 8), ("again", 5)] {
+                    assert_eq!(
+                        env.get(name).map(ToString::to_string),
+                        Some(expected.to_string()),
+                        "{callback} (wrapped={wrapped}): {name}"
+                    );
+                }
+                let callback_value = env.get("earlier").unwrap().clone();
+                let namespace = interpreter.runtime_value_namespace(&callback_value);
+                let lifetime = Rc::downgrade(&namespace.state);
+                drop(namespace);
+                drop(env);
+                drop(interpreter);
+                let mut receiver = Interpreter::new();
+                let result =
+                    receiver.apply(callback_value, vec![Value::Int(1)], &receiver.default_env());
+                assert_eq!(
+                    result.to_string(),
+                    "4",
+                    "{callback} (wrapped={wrapped}): after interpreter drop"
+                );
+                assert!(
+                lifetime.upgrade().is_none(),
+                "{callback} (wrapped={wrapped}): completed declarations must not form ownership cycles"
+            );
+            }
+        }
+    }
+
+    #[test]
+    fn completed_module_values_keep_private_parent_declarations() {
+        for (expression, method) in [
+            ("Local.Child.Token(1)", "offset()"),
+            ("Local.Child.Token(value = 1)", "offset()"),
+            ("Local.Child.token(1)", "offset()"),
+            ("Local.Child.Scoped(1)", "result(0)"),
+            ("Local.Child.Scoped(value = 1)", "result(0)"),
+            ("Local.Child.scoped(1)", "result(0)"),
+            ("Local.Child.Scoped(1).token()", "offset()"),
+            ("Local.Child.Scoped(1).next()", "result(0)"),
+        ] {
+            let source = format!(
+                r#"
+> make(seed: Int) {{
+    > module Local {{
+        > parent_read(value: Int) -> Int {{ seed + value }}
+        > module Child {{
+            # trait Offsettable {{ > offset(self) -> Int; > keep(self) -> Token }}
+            # Token = Token(value: Int)
+            # impl Offsettable for Token {{
+                > offset(self) -> Int {{ parent_read(self.value) }}
+                > keep(self) -> Token {{ self }}
+            }}
+            # Scoped(value: Int) {{
+                | result(extra: Int) -> parent_read(value + extra)
+                | token() -> Token(value)
+                | next() -> Scoped(value)
+            }}
+            > token(value: Int) -> Token {{ Token(value) }}
+            > scoped(value: Int) -> Scoped {{ Scoped(value) }}
+        }}
+    }}
+    {expression}
+}}
+= earlier = make(3)
+= later = make(7)
+= first = earlier.{method}
+= second = later.{method}
+"#
+            );
+            let statements = parse_test_program(&source).unwrap();
+            let mut interpreter = Interpreter::new();
+            let mut env = interpreter.default_env();
+            interpreter.run_program(&statements, &mut env);
+            for (name, expected) in [("first", 4), ("second", 8)] {
+                assert_eq!(
+                    env.get(name).map(ToString::to_string),
+                    Some(expected.to_string()),
+                    "{expression}: {name}"
+                );
+            }
+            let value = env.get("earlier").unwrap().clone();
+            let namespace = interpreter.runtime_value_namespace(&value);
+            let lifetime = Rc::downgrade(&namespace.state);
+            drop(namespace);
+            drop(env);
+            drop(interpreter);
+            let mut receiver = Interpreter::new();
+            let mut env = receiver.default_env();
+            env.set("item".into(), value);
+            let read = parse_test_program(&format!("item.{method}")).unwrap();
+            let result = receiver.run_statement_block(&read, &mut env);
+            assert_eq!(
+                result.to_string(),
+                "4",
+                "{expression}: after interpreter drop"
+            );
+            let mut call_frames = Vec::new();
+            if method == "offset()" {
+                for _ in 0..64 {
+                    let previous = env.get("item").unwrap().clone();
+                    let keep = receiver.bind_method_value(&previous, "keep", &env).unwrap();
+                    let Value::Closure {
+                        env: method_env, ..
+                    } = &keep
+                    else {
+                        panic!("expected bound method")
+                    };
+                    call_frames.push(Rc::downgrade(&method_env.bindings));
+                    let next = receiver.apply(keep, vec![], &receiver.default_env());
+                    drop(previous);
+                    env.set("item".into(), next);
+                    assert!(
+                        call_frames.iter().filter(|frame| frame.strong_count() != 0).count() <= 1,
+                        "{expression}: successive method results must not accumulate receiver call frames"
+                    );
+                }
+                let result = receiver.run_statement_block(&read, &mut env);
+                assert_eq!(
+                    result.to_string(),
+                    "4",
+                    "{expression}: repeated method results retain private helpers"
+                );
+            }
+            drop(env);
+            drop(receiver);
+            assert!(
+                call_frames.iter().all(|frame| frame.strong_count() == 0),
+                "{expression}: completed method frames are released"
+            );
+            assert!(
+                lifetime.upgrade().is_none(),
+                "{expression}: no ownership cycle"
+            );
+        }
+    }
+
+    #[test]
+    fn qualified_import_cache_reuses_live_parents_and_reclaims_expired_parents() {
+        for (source, expected_cached) in [("./dependency", 1), ("./wrapper", 3)] {
+            let fixture = RuntimeImportCacheFixture::new();
+            let mut interpreter = fixture.interpreter();
+            let statements = parse_test_program(
+                &"> module Parent { > read_module() { @ import Lib from SOURCE\n Lib } }"
+                    .replace("SOURCE", source),
+            )
+            .unwrap();
+            let read = parse_test_program("Parent.read_module()").unwrap();
+            let mut env = interpreter.default_env();
+            // A function's statement block does not publish a new root declaration
+            // snapshot. Exercise that lifecycle with an actual inline module.
+            interpreter.run_statement_block(&statements, &mut env);
+            let Some(Value::Scope {
+                namespace: parent, ..
+            }) = env.get("Parent")
+            else {
+                panic!("expected inline module")
+            };
+            let parent_lifetime = Rc::downgrade(&parent.state);
+            let declaration_key = parent.identity_key();
+            let retained = interpreter.run_statement_block(&read, &mut env);
+            std::fs::write(fixture.0.join("input.txt"), "new").unwrap();
+            let repeated = interpreter.run_statement_block(&read, &mut env);
+            let Value::Scope {
+                bindings: original, ..
+            } = &retained
+            else {
+                panic!("expected imported module")
+            };
+            let Value::Scope {
+                bindings: repeated, ..
+            } = &repeated
+            else {
+                panic!("expected repeated module")
+            };
+            assert!(
+                Rc::ptr_eq(original, repeated),
+                "a live parent reuses its initialized module"
+            );
+            assert_eq!(
+                repeated.get("seed").map(ToString::to_string).as_deref(),
+                Some("old")
+            );
+            drop(env);
+            assert!(
+                parent_lifetime.upgrade().is_none(),
+                "an imported module does not retain its importing parent"
+            );
+
+            for _ in 0..64 {
+                let mut env = interpreter.default_env();
+                interpreter.run_statement_block(&statements, &mut env);
+                let Some(Value::Scope {
+                    namespace: parent, ..
+                }) = env.get("Parent")
+                else {
+                    panic!("expected fresh inline module")
+                };
+                assert_eq!(
+                    parent.identity_key(),
+                    declaration_key,
+                    "declaration identity remains stable"
+                );
+                let imported = interpreter.run_statement_block(&read, &mut env);
+                let Value::Scope { bindings, .. } = imported else {
+                    panic!("expected fresh import")
+                };
+                assert_eq!(
+                    bindings.get("seed").map(ToString::to_string).as_deref(),
+                    Some("new"),
+                    "a fresh parent initializes independently"
+                );
+                assert_eq!(
+                    interpreter.runtime_qualified_modules.len(),
+                    expected_cached,
+                    "expired parents must not accumulate cached module values"
+                );
+                assert!(
+                    interpreter.runtime_declaration_env_snapshots.is_empty(),
+                    "completed module snapshots are owned by values, not the interpreter"
+                );
+            }
+            assert_eq!(
+                original.get("seed").map(ToString::to_string).as_deref(),
+                Some("old"),
+                "pruning the cache does not invalidate an escaped module"
+            );
+            let result = interpreter.apply(
+                original.get("read").unwrap().clone(),
+                vec![Value::Int(0)],
+                &interpreter.default_env(),
+            );
+            assert_eq!(
+                result.to_string(),
+                "old",
+                "escaped callbacks own their declaration environment"
+            );
+        }
     }
 
     #[test]

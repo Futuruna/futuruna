@@ -477,8 +477,10 @@ own dependencies within the module, without inheriting the caller's local names.
 Qualified bindings and their helper calls use the module's declaration scope;
 a same-named value in the importer does not replace a module binding.
 Separate qualified aliases own separate instances. Repeating the same alias
-and source within one parent namespace reuses its existing instance. Bindings
-inside an instance follow the dependency order described above.
+and source within one parent module instance reuses its existing instance.
+Each evaluation of an inline module creates a fresh parent instance with its
+own imports. Returned functions retain the declaration environment they use.
+Bindings inside an instance follow the dependency order described above.
 
 ### Use (Rust items)
 ```runa
