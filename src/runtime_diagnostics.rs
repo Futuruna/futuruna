@@ -146,14 +146,13 @@ impl Interpreter {
         let message = function_display_text(&message).into_owned();
         if let Some(context) = &self.runtime_diagnostic_context {
             let mut diagnostic = Diagnostic::error(message);
+            // The underlined source names the expression; a breadcrumb
+            // above the error would add nothing.
             diagnostic.origin = Some(DiagnosticOrigin {
                 path: context.path.clone(),
                 source: context.source.clone(),
                 span: context.span,
             });
-            diagnostic
-                .context
-                .push("while evaluating this expression".into());
             // Unlike panic_any, resume_unwind does not run the process-wide
             // panic hook. The private payload is caught only by our boundary.
             std::panic::resume_unwind(Box::new(RuntimeUserError(diagnostic)));
