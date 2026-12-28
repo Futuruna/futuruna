@@ -71,7 +71,8 @@ checked directly by `./scripts/first-run-canary.sh`. The covered cases include:
   of leaking rustc privacy errors
 - malformed `@ depend` declarations
 - obvious type mistakes such as annotated literal mismatches, heterogeneous list
-  literals, and mismatched literal `if` branches
+  literals, mismatched literal `if` branches, and an `if` without `else` that
+  ends a body with a declared result type
 - named-scope diagnostics for live streams inside functions
 
 ## Non-Goals

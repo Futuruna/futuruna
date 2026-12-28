@@ -319,7 +319,20 @@ impl TypeChecker {
             }
             ExprKind::If(_, yes, no) => {
                 self.check_return_expression(name, &expected, yes, locals);
-                self.check_return_expression(name, &expected, no, locals);
+                // The parser supplies a spanless `()` for a missing `else`.
+                if matches!(no.kind, ExprKind::Unit) && no.span.is_dummy() {
+                    if !self.return_types_compatible(&Ty::Unit, &expected) {
+                        self.error_at_expr(
+                            expr,
+                            format!(
+                                "`if` without `else` gives `()` when its condition is false, but {name} expects `{}`; add an `else` branch",
+                                Self::canonical_explore_ty_name(&expected),
+                            ),
+                        );
+                    }
+                } else {
+                    self.check_return_expression(name, &expected, no, locals);
+                }
                 return;
             }
             ExprKind::Match(subject, arms) => {

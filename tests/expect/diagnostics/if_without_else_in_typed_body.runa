@@ -1,0 +1,7 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `if` without `else` gives `()` when its condition is false, but function `sign` expects `Int`; add an `else` branch
+-- expect-stderr: 6 |     if x > 0 { 1 }
+> sign(x: Int) -> Int {
+    if x > 0 { 1 }
+}
