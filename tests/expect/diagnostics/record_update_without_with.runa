@@ -1,0 +1,10 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: got `{`
+-- expect-stderr: Hint: update a record with `base with { field = value }`.
+-- expect-stderr-not: separate adjacent call argument with commas
+# Account(owner: String, balance: Int)
+
+> deposit(a: Account, amount: Int) -> Result(Account, String) {
+    Ok(a { balance = a.balance + amount })
+}

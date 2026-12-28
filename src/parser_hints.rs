@@ -1,12 +1,29 @@
 use crate::{Parser, Rule, Stmt, Token, TokenKind};
 
 impl Parser {
+    /// `base { field = value }` is another language's record update; Futuruna
+    /// writes `base with { field = value }`.
+    pub(crate) fn record_update_without_with(&self, at: usize) -> bool {
+        let kind = |offset: usize| self.tokens.get(at + offset).map(|token| token.kind);
+        at.checked_sub(1)
+            .and_then(|previous| self.tokens.get(previous))
+            .is_some_and(|previous| matches!(previous.kind, TokenKind::Ident | TokenKind::RParen))
+            && kind(0) == Some(TokenKind::LBrace)
+            && kind(1) == Some(TokenKind::Ident)
+            && self.tokens.get(at + 2).is_some_and(|token| {
+                token.kind == TokenKind::Eq || (token.kind == TokenKind::Op && token.text == "=")
+            })
+    }
+
     /// Add advice only after parsing has failed. These names remain available
     /// as ordinary identifiers in valid source.
     pub(crate) fn foreign_syntax_hint(&self, at: usize) -> &'static str {
         let Some(token) = self.tokens.get(at) else {
             return "";
         };
+        if self.record_update_without_with(at) {
+            return "\n  Hint: update a record with `base with { field = value }`.";
+        }
         if token.kind == TokenKind::FatArrow {
             return "\n  Hint: lambdas use `|x| expression`; rule and match arms use `->`.";
         }

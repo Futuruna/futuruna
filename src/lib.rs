@@ -11149,6 +11149,18 @@ impl Parser {
             if self.peek_kind() == closing {
                 break;
             }
+            if self.peek_kind() != TokenKind::Comma && self.record_update_without_with(self.pos) {
+                let token = self.peek();
+                return Err(format!(
+                    "{}:{}: expected `,` or {} after {}, got `{}`{}",
+                    token.line,
+                    token.col,
+                    Self::token_display(closing),
+                    item_description,
+                    token.source_text,
+                    self.foreign_syntax_hint(self.pos)
+                ));
+            }
             if self.peek_kind() != TokenKind::Comma {
                 let token = self.peek();
                 return Err(format!(
