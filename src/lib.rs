@@ -14625,6 +14625,16 @@ impl Parser {
 
     // --- Type parsing ---
 
+    /// `$` starts only the `$variant` selector inside `pathof(...)`; as a
+    /// name or a type it would reach generated Rust as a syntax error.
+    fn dollar_name_error(token: &Token) -> Option<String> {
+        let name = token.text.strip_prefix('$')?;
+        Some(format!(
+            "{}:{}: `${name}` is not a name: `$` only starts the `$variant` selector in `pathof(...)`; write `{name}`",
+            token.line, token.col
+        ))
+    }
+
     pub fn parse_type(&mut self) -> Result<Ty, String> {
         let mut base = self.parse_type_atom()?;
         // T? → Optional(T) — Kotlin-style nullable type sugar for Option(T)
@@ -14651,6 +14661,9 @@ impl Parser {
         match self.peek_kind() {
             TokenKind::Type | TokenKind::Ident => {
                 let tok = self.advance();
+                if let Some(error) = Self::dollar_name_error(&tok) {
+                    return Err(error);
+                }
                 // Check for qualified path: fmt::Display, std::ops::Add
                 let mut name = tok.text.clone();
                 while self.peek_kind() == TokenKind::Colon {
@@ -15392,6 +15405,9 @@ impl Parser {
                 }
                 if tok.text == "refof" && self.peek_kind() == TokenKind::LParen {
                     return self.parse_refof_expr(tok);
+                }
+                if let Some(error) = Self::dollar_name_error(&tok) {
+                    return Err(error);
                 }
                 if tok.text == "unknown" {
                     let span = self.token_span(&tok);

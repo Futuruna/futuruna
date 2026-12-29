@@ -1,0 +1,5 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `$Int` is not a name: `$` only starts the `$variant` selector in `pathof(...)`; write `Int`
+-- expect-stderr-not: compiler bug
+= count: $Int = 1
