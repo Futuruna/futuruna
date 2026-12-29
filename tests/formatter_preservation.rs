@@ -242,8 +242,11 @@ fn repository_format_check_covers_valid_and_intentionally_invalid_sources() {
         "tests/expect/diagnostics/date_shaped_number.runa",
         "tests/expect/diagnostics/depend_missing_quotes.runa",
         "tests/expect/diagnostics/depend_missing_version.runa",
+        "tests/expect/diagnostics/exponent_number_literal.runa",
         "tests/expect/diagnostics/indented_operator_line.runa",
         "tests/expect/diagnostics/parse_bad_arrow.runa",
+        "tests/expect/diagnostics/postfix_if_rule_guard.runa",
+        "tests/expect/diagnostics/record_update_without_with.runa",
         "tests/expect/diagnostics/scoped_constructor_rule_family.runa",
         "tests/expect/diagnostics/thousands_comma_in_list.runa",
         // `@ calculate` kept on purpose as `runa fmt --migrate` input.
