@@ -282,6 +282,14 @@ pub(super) fn generated_rust_diagnostics(
 /// rustc failures that come from a documented limit of compiled code, not
 /// from a compiler bug, worded as what the author can change.
 fn known_native_limitation(declaration: &str, rustc_message: &str) -> Option<String> {
+    // `show(f)` of a function: the interpreter prints `<fn f(x) ...>`.
+    if rustc_message.starts_with("the trait bound `fn(")
+        && rustc_message.ends_with(": __FuturunaShow` is not satisfied")
+    {
+        return Some(format!(
+            "`{declaration}` shows a function value, which compiled code cannot display; show the result of calling it. The interpreter runs the program"
+        ));
+    }
     // `> f(xs: a) -> ... map(xs, ...)`: the interpreter checks at run time
     // that `xs` is a list; generated Rust cannot iterate an unbounded `A`.
     let rest = rustc_message

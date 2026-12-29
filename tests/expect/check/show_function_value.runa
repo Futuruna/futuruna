@@ -1,0 +1,9 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `shown` shows a function value, which compiled code cannot display
+-- expect-stderr-not: compiler bug
+-- roundtrip-skip: compiled code cannot show a function value; the interpreter runs the program
+> deep(n: Int) -> Int { n }
+> shown() -> String { show(deep) }
+
+@ print(shown())
