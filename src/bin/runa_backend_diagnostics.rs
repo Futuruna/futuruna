@@ -215,16 +215,22 @@ pub(super) fn generated_rust_diagnostics(
                     format!("embedded Rust does not compile: {}", error.message),
                 )
             }
-            GeneratedRustOrigin::Declaration(name, line, column) => Diagnostic::error_at(
-                line_span(source, line, column, name.len()),
-                format!(
-                    "the Rust generated for `{}` does not compile (Futuruna compiler bug): {}",
-                    name, error.message
-                ),
-            )
-            .with_note(
-                "the frontend accepted this declaration; please report the program as a compiler bug",
-            ),
+            GeneratedRustOrigin::Declaration(name, line, column) => {
+                let span = line_span(source, line, column, name.len());
+                match known_native_limitation(&name, &error.message) {
+                    Some(message) => Diagnostic::error_at(span, message),
+                    None => Diagnostic::error_at(
+                        span,
+                        format!(
+                            "the Rust generated for `{}` does not compile (Futuruna compiler bug): {}",
+                            name, error.message
+                        ),
+                    )
+                    .with_note(
+                        "the frontend accepted this declaration; please report the program as a compiler bug",
+                    ),
+                }
+            }
             GeneratedRustOrigin::Unknown => {
                 unmapped.push(error.message);
                 continue;
@@ -271,6 +277,22 @@ pub(super) fn generated_rust_diagnostics(
         }
     }
     diagnostics
+}
+
+/// rustc failures that come from a documented limit of compiled code, not
+/// from a compiler bug, worded as what the author can change.
+fn known_native_limitation(declaration: &str, rustc_message: &str) -> Option<String> {
+    // `> f(xs: a) -> ... map(xs, ...)`: the interpreter checks at run time
+    // that `xs` is a list; generated Rust cannot iterate an unbounded `A`.
+    let rest = rustc_message
+        .strip_prefix("no method named `into_iter` found for type parameter `")
+        .or_else(|| {
+            rustc_message.strip_prefix("no method named `iter` found for type parameter `")
+        })?;
+    let parameter = rest.split('`').next()?.to_lowercase();
+    Some(format!(
+        "`{declaration}` uses a value of the type parameter `{parameter}` as a list, which compiled code cannot do; declare it as `List({parameter})`. The interpreter runs the program and checks the value when it runs"
+    ))
 }
 
 pub(super) fn show_rustc_output() -> bool {

@@ -1,0 +1,8 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `bumped` uses a value of the type parameter `a` as a list, which compiled code cannot do; declare it as `List(a)`
+-- expect-stderr-not: compiler bug
+-- roundtrip-skip: compiled code cannot iterate a value of a type parameter; the interpreter runs the program
+> bumped(xs: a) -> List(Int) { map(xs, |x: Int| x + 1) }
+
+@ print(show(bumped([1, 2])))
