@@ -24,6 +24,18 @@ impl TypeChecker {
         }
     }
 
+    /// `_` is a pattern; a statement or binding whose whole value is `_`
+    /// has nothing to evaluate.
+    pub(super) fn reject_wildcard_value(&mut self, expression: &Expr) {
+        if matches!(&expression.kind, ExprKind::Var(name) if name == "_") {
+            self.error_at_expr(
+                expression,
+                "`_` matches anything in a pattern but has no value here; write a name or a value"
+                    .to_string(),
+            );
+        }
+    }
+
     pub(super) fn check_binary_expression(
         &mut self,
         expression: &Expr,
@@ -33,6 +45,16 @@ impl TypeChecker {
             self.check_expr(expression, in_fn);
             return self.infer_expr_type_name(expression);
         };
+        for operand in [left.as_ref(), right.as_ref()] {
+            if matches!(&operand.kind, ExprKind::Var(name) if name == "_") {
+                self.error_at_expr(
+                    operand,
+                    format!(
+                        "`_` matches anything in a pattern but has no value, so it cannot be an operand of `{operator}`; write a name or a value"
+                    ),
+                );
+            }
+        }
         let left_type = self.check_binary_expression(left, in_fn);
         let right_type = self.check_binary_expression(right, in_fn);
         if operator == "+" {

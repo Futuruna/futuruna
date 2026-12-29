@@ -64079,6 +64079,7 @@ impl TypeChecker {
                 self.check_rule_scope_decl(name, params, body);
             }
             Stmt::Bind(pat, ty, expr) => {
+                self.reject_wildcard_value(expr);
                 self.check_expr(expr, None);
                 if let Some(ty) = ty {
                     self.check_declared_binding_ty(ty, expr);
@@ -64140,6 +64141,7 @@ impl TypeChecker {
                 self.pop_scope();
             }
             Stmt::Expr(expr) => {
+                self.reject_wildcard_value(expr);
                 self.check_expr(expr, None);
             }
             Stmt::Send(target, msg) => {
