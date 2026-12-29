@@ -606,6 +606,35 @@ fn unknown_annotation_message(name: &str) -> String {
     format!("unknown annotation `@ {name}`; declaration annotations are `@ export`, `@ comptime`, `@ entry`, `@ field(...)`, `@ meta(...)`, `@ cite(...)`, `@ quote(...)` and `@ section <name> {{`, and effects are called as `@ name(...)`")
 }
 
+/// Builtins whose first argument is a list (or a stream). A scalar there is a
+/// type error in both backends.
+const LIST_FIRST_BUILTINS: &[&str] = &[
+    "head",
+    "tail",
+    "last",
+    "reverse",
+    "sort",
+    "sort_by",
+    "distinct",
+    "enumerate",
+    "sum_list",
+    "map",
+    "filter",
+    "foldl",
+    "scan",
+    "any",
+    "all",
+    "find",
+    "flat_map",
+    "zip",
+    "take_while",
+    "drop_while",
+    "count_by",
+    "partition",
+    "chunked",
+    "push",
+];
+
 fn unknown_effect_message(name: &str) -> String {
     let hint = match name {
         "println" | "printf" => "; did you mean `print`?".to_string(),
@@ -64736,6 +64765,9 @@ impl TypeChecker {
                                     }
                                 }
                             }
+                        }
+                        if !self.var_defined(name) && LIST_FIRST_BUILTINS.contains(&name.as_str()) {
+                            self.check_list_first_argument(name, args);
                         }
                         if name == "length" && actual_arity == 1 && !self.var_defined(name) {
                             if let Some(actual) = self.infer_expr_type_name(&args[0]) {

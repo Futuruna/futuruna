@@ -1,0 +1,9 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `last` expects a List as its first argument, got Int
+-- expect-stderr: `map` expects a List as its first argument, got Int
+-- expect-stderr-not: does not compile (Futuruna compiler bug)
+> double(x: Int) -> Int { x * 2 }
+
+= final = last(3)
+= doubled = map(4, double)

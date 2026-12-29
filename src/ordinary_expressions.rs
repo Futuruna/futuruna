@@ -366,6 +366,21 @@ impl TypeChecker {
         }
     }
 
+    /// A builtin whose first argument is a list, called with a number, Bool or
+    /// Char there, fails in either backend; say so before generated Rust does.
+    pub(super) fn check_list_first_argument(&mut self, name: &str, args: &[Expr]) {
+        let Some(first) = args.first() else { return };
+        let Some(actual) = self.infer_expr_type_name(first) else {
+            return;
+        };
+        if matches!(actual.as_str(), "Int" | "Float" | "Bool" | "Char") {
+            self.error_at_expr(
+                first,
+                format!("`{name}` expects a List as its first argument, got {actual}"),
+            );
+        }
+    }
+
     /// `not(value)` negates a `Bool`.
     pub(super) fn check_not_argument(&mut self, argument: &Expr) {
         let inferred = self.infer_expr_type_name(argument);
