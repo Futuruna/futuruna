@@ -1,0 +1,9 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `? conservation` checks invariant `conservation` when the program runs, but its subject `circung` names no value
+-- expect-stderr-not: compiler bug
+= circulating = 5
+
+| conservation: circung -> circulating >= 0
+
+? conservation

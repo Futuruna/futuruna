@@ -33920,6 +33920,9 @@ pub struct TypeChecker {
     reference_symbols: BTreeMap<String, BTreeSet<ProgramSymbolKind>>,
     /// Invariant names addressable through the `? name` proof rune.
     invariant_names: BTreeSet<String>,
+    /// Invariant name -> subject names no outer binding gives a value: the
+    /// variables `runa verify` quantifies over, which `?` cannot evaluate.
+    invariant_free_variables: BTreeMap<String, Vec<String>>,
     /// Exploration declarations that passed the backend-neutral query checks.
     exploration_queries: Vec<TypedExploreQuery>,
     /// Named queries and the single allowed anonymous root query.
@@ -50842,6 +50845,7 @@ impl TypeChecker {
             user_functions: BTreeSet::new(),
             reference_symbols: BTreeMap::new(),
             invariant_names: BTreeSet::new(),
+            invariant_free_variables: BTreeMap::new(),
             exploration_queries: Vec::new(),
             exploration_names: BTreeSet::new(),
             anonymous_exploration_count: 0,
@@ -64234,6 +64238,12 @@ impl TypeChecker {
                 // unlike function parameters these are not fresh unknowns.
                 let mut subject_names = vec![BTreeSet::new()];
                 Self::define_rule_head_vars(subject, &mut subject_names);
+                let free = subject_names[0]
+                    .iter()
+                    .filter(|name| !self.var_defined(name) && !self.functions.contains_key(*name))
+                    .cloned()
+                    .collect::<Vec<_>>();
+                self.invariant_free_variables.insert(name.clone(), free);
                 let subject_types = subject_names[0]
                     .iter()
                     .filter_map(|name| {
@@ -64282,6 +64292,17 @@ impl TypeChecker {
                 pass_block,
                 else_block,
             } => {
+                if let Some(free) = self.invariant_free_variables.get(name).and_then(|free| {
+                    // A binding declared after the invariant, before the
+                    // check, gives the subject its value.
+                    free.iter()
+                        .find(|variable| !self.var_defined(variable))
+                        .cloned()
+                }) {
+                    self.error(format!(
+                        "`? {name}` checks invariant `{name}` when the program runs, but its subject `{free}` names no value; bind it with `= {free} = ...` before the check, or leave it free and prove the invariant for every value with `runa verify`"
+                    ));
+                }
                 if name != "all" && !self.invariant_names.contains(name) {
                     self.error(format!(
                         "unknown invariant `{}`; define it with `| {}: subject -> predicate` and prove it with `? {}`",
