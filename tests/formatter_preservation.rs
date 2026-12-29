@@ -242,6 +242,7 @@ fn repository_format_check_covers_valid_and_intentionally_invalid_sources() {
         "tests/expect/diagnostics/date_shaped_number.runa",
         "tests/expect/diagnostics/depend_missing_quotes.runa",
         "tests/expect/diagnostics/depend_missing_version.runa",
+        "tests/expect/diagnostics/dollar_name_outside_pathof.runa",
         "tests/expect/diagnostics/exponent_number_literal.runa",
         "tests/expect/diagnostics/indented_operator_line.runa",
         "tests/expect/diagnostics/parse_bad_arrow.runa",
