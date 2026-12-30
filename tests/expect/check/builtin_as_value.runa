@@ -1,0 +1,8 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: uses the builtin `map` as a value, which compiled code cannot do; call it, or pass a lambda that calls it
+-- expect-stderr-not: compiler bug
+-- roundtrip-skip: compiled code cannot hold a builtin as a value; the interpreter runs the program
+= m = map
+
+@ print(show(m([1, 2], |x: Int| x + 1)))

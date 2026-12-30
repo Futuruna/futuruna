@@ -1,0 +1,10 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `LawRole` declares the type parameter `a`, but none of its fields holds a `a`, which compiled code cannot do
+-- expect-stderr-not: compiler bug
+-- roundtrip-skip: compiled code cannot declare a type parameter no field holds; the interpreter runs the program
+# LawRole(a) = Assumption | Rule
+
+= role: LawRole(Int) = Assumption
+
+@ print(show(role))

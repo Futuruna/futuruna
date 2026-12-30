@@ -1,0 +1,9 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `show` is a function, so it cannot be an operand of `+`; call it as `show(...)`
+-- expect-stderr: `first` is a function, so it cannot be an operand of `+`; call it as `first(...)`
+-- expect-stderr-not: compiler bug
+= sample = 3
+
+@ print("sampled: " + show)
+@ print(show(first + 1))

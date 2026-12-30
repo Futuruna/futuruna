@@ -63,6 +63,13 @@ impl TypeChecker {
                         "`_` matches anything in a pattern but has no value, so it cannot be an operand of `{operator}`; write a name or a value"
                     ),
                 );
+            } else if let Some(name) = self.bare_function_name(operand) {
+                self.error_at_expr(
+                    operand,
+                    format!(
+                        "`{name}` is a function, so it cannot be an operand of `{operator}`; call it as `{name}(...)`"
+                    ),
+                );
             }
         }
         let left_type = self.check_binary_expression(left, in_fn);
@@ -96,6 +103,19 @@ impl TypeChecker {
             right_type.as_deref(),
         );
         self.binary_result_type(operator, left_type.as_deref(), right_type.as_deref())
+    }
+
+    /// The name of a function or builtin that takes arguments, written bare,
+    /// without a call, where no local binding of that name shadows it.
+    pub(super) fn bare_function_name<'e>(&self, expression: &'e Expr) -> Option<&'e str> {
+        let ExprKind::Var(name) = &expression.kind else {
+            return None;
+        };
+        let arity = self.functions.get(name).or_else(|| self.builtins.get(name));
+        (!self.var_defined(name)
+            && !self.constructors.contains_key(name)
+            && arity.is_some_and(|arity| *arity > 0))
+        .then_some(name.as_str())
     }
 
     fn ordinary_operand_type(expression: &Expr, inferred: Option<&str>) -> Option<Ty> {

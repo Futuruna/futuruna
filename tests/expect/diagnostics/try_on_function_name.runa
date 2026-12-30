@@ -1,0 +1,7 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `length?` applies `?` to the function `length`, but `?` unwraps a Result or Option; call the function as `length(...)`
+-- expect-stderr-not: compiler bug
+= children = ["Bob", "Carol"]
+
+@ print(show(length?(children) == 2))

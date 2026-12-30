@@ -64339,16 +64339,28 @@ impl TypeChecker {
                 pass_block,
                 else_block,
             } => {
-                if let Some(free) = self.invariant_free_variables.get(name).and_then(|free| {
-                    // A binding declared after the invariant, before the
-                    // check, gives the subject its value.
+                // A binding declared after the invariant, before the check,
+                // gives the subject its value.
+                let unbound = |free: &Vec<String>| {
                     free.iter()
                         .find(|variable| !self.var_defined(variable))
                         .cloned()
-                }) {
-                    self.error(format!(
+                };
+                let unbound_subject = if name == "all" {
+                    // `? all` checks every invariant declared so far.
+                    self.invariant_free_variables
+                        .iter()
+                        .find_map(|(invariant, free)| Some((invariant.clone(), unbound(free)?)))
+                        .map(|(invariant, free)| format!(
+                            "`? all` checks every invariant when the program runs, but the subject `{free}` of invariant `{invariant}` names no value; bind it with `= {free} = ...` before the check, check the other invariants by name, or prove `{invariant}` for every value with `runa verify`"
+                        ))
+                } else {
+                    self.invariant_free_variables.get(name).and_then(unbound).map(|free| format!(
                         "`? {name}` checks invariant `{name}` when the program runs, but its subject `{free}` names no value; bind it with `= {free} = ...` before the check, or leave it free and prove the invariant for every value with `runa verify`"
-                    ));
+                    ))
+                };
+                if let Some(message) = unbound_subject {
+                    self.error(message);
                 }
                 if name != "all" && !self.invariant_names.contains(name) {
                     self.error(format!(
@@ -65135,6 +65147,14 @@ impl TypeChecker {
                 self.pop_scope();
             }
             ExprKind::Try(inner) => {
+                if let Some(name) = self.bare_function_name(inner) {
+                    self.error_at_expr(
+                        expr,
+                        format!(
+                            "`{name}?` applies `?` to the function `{name}`, but `?` unwraps a Result or Option; call the function as `{name}(...)`, and write `?` after the call when it returns a Result or Option"
+                        ),
+                    );
+                }
                 self.check_expr(inner, _in_fn);
             }
             ExprKind::Lit(_) | ExprKind::Unit => {}

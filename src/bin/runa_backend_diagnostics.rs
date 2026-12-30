@@ -201,6 +201,10 @@ pub(super) fn generated_rust_diagnostics(
     let mut unmapped = Vec::new();
     let mut unlocated = Vec::new();
     let mut seen = BTreeSet::new();
+    // Declarations rustc refused for a documented limit of compiled code.
+    // Other rustc errors may follow from those, so once the author has a
+    // limit to change they are not reported as compiler bugs.
+    let mut limited = false;
     for error in rustc_errors(rustc_stderr, generated_file_name) {
         let Some(line) = error.line else {
             unlocated.push(error.message);
@@ -217,8 +221,11 @@ pub(super) fn generated_rust_diagnostics(
             }
             GeneratedRustOrigin::Declaration(name, line, column) => {
                 let span = line_span(source, line, column, name.len());
-                match known_native_limitation(&name, &error.message) {
-                    Some(message) => Diagnostic::error_at(span, message),
+                match known_native_limitation(&format!("`{name}`"), &error.message) {
+                    Some(message) => {
+                        limited = true;
+                        Diagnostic::error_at(span, message)
+                    }
                     None => Diagnostic::error_at(
                         span,
                         format!(
@@ -232,8 +239,16 @@ pub(super) fn generated_rust_diagnostics(
                 }
             }
             GeneratedRustOrigin::Unknown => {
-                unmapped.push(error.message);
-                continue;
+                match known_native_limitation(filename, &error.message) {
+                    Some(message) => {
+                        limited = true;
+                        Diagnostic::error(message)
+                    }
+                    None => {
+                        unmapped.push(error.message);
+                        continue;
+                    }
+                }
             }
         };
         if seen.insert((
@@ -242,6 +257,10 @@ pub(super) fn generated_rust_diagnostics(
         )) {
             diagnostics.push(diagnostic);
         }
+    }
+    if limited {
+        diagnostics.retain(|diagnostic| !diagnostic.message.contains("(Futuruna compiler bug)"));
+        unmapped.clear();
     }
     if !unmapped.is_empty() {
         let mut diagnostic = Diagnostic::error(format!(
@@ -287,8 +306,31 @@ fn known_native_limitation(declaration: &str, rustc_message: &str) -> Option<Str
         && rustc_message.ends_with(": __FuturunaShow` is not satisfied")
     {
         return Some(format!(
-            "`{declaration}` shows a function value, which compiled code cannot display; show the result of calling it. The interpreter runs the program"
+            "{declaration} shows a function value, which compiled code cannot display; show the result of calling it. The interpreter runs the program"
         ));
+    }
+    // `= m = map` or `show(first)`: the interpreter holds a builtin as a
+    // value; generated Rust names builtins only where they are called.
+    if let Some(name) = rustc_message
+        .strip_prefix("cannot find value `")
+        .and_then(|rest| rest.strip_suffix("` in this scope"))
+    {
+        if let Some(arity) = futuruna::TypeChecker::new().builtins.get(name) {
+            let parameters = ["x", "y", "z", "w"][..(*arity).clamp(1, 4)].join(", ");
+            return Some(format!(
+                "{declaration} uses the builtin `{name}` as a value, which compiled code cannot do; call it, or pass a lambda that calls it, such as `|{parameters}| {name}({parameters})`. The interpreter runs the program"
+            ));
+        }
+    }
+    // `# Role(a) = Marker`: a type parameter no field uses. Rust refuses a
+    // type parameter its enum never holds.
+    if let Some(rest) = rustc_message.strip_prefix("type parameter `") {
+        if let Some(parameter) = rest.strip_suffix("` is never used") {
+            let parameter = parameter.to_lowercase();
+            return Some(format!(
+                "{declaration} declares the type parameter `{parameter}`, but none of its fields holds a `{parameter}`, which compiled code cannot do; use `{parameter}` in a field or remove it. The interpreter runs the program"
+            ));
+        }
     }
     // `> f(xs: a) -> ... map(xs, ...)`: the interpreter checks at run time
     // that `xs` is a list; generated Rust cannot iterate an unbounded `A`.
@@ -299,7 +341,7 @@ fn known_native_limitation(declaration: &str, rustc_message: &str) -> Option<Str
         })?;
     let parameter = rest.split('`').next()?.to_lowercase();
     Some(format!(
-        "`{declaration}` uses a value of the type parameter `{parameter}` as a list, which compiled code cannot do; declare it as `List({parameter})`. The interpreter runs the program and checks the value when it runs"
+        "{declaration} uses a value of the type parameter `{parameter}` as a list, which compiled code cannot do; declare it as `List({parameter})`. The interpreter runs the program and checks the value when it runs"
     ))
 }
 

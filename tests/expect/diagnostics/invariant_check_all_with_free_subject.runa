@@ -1,0 +1,10 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `? all` checks every invariant when the program runs, but the subject `circung` of invariant `conservation` names no value
+-- expect-stderr-not: compiler bug
+= circulating = 5
+
+| bounded: circulating -> circulating >= 0
+| conservation: circung -> circulating >= 0
+
+? all
