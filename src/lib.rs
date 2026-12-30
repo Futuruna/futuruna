@@ -28319,6 +28319,13 @@ impl Interpreter {
         }
         match name {
             "print" => {
+                // Outside a query, printing an `unknown` reads it, as `show`
+                // does: say which instead of writing `<unknown>`.
+                if self.partial_mode.is_none() {
+                    if let Some(refused) = self.unplaced_builtin_read("print", &args) {
+                        return refused;
+                    }
+                }
                 let text = match args.first() {
                     Some(Value::Str(s)) => s.clone(),
                     Some(v) => format!("{}", v),
