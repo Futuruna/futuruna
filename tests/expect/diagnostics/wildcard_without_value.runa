@@ -1,8 +1,8 @@
 -- expect-command: check
 -- expect-status: fail
 -- expect-stderr: `_` matches anything in a pattern but has no value, so it cannot be an operand of `+`
--- expect-stderr: `_` matches anything in a pattern but has no value here
+-- expect-stderr: a value not known yet is written `unknown`, as in `= rent: Int = unknown`
 -- expect-stderr-not: compiler bug
 = base = 1
 = next = _ + base
-= copy = _
+= rent: Int = _

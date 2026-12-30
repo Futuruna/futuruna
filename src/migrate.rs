@@ -1442,6 +1442,60 @@ fn unknown_tokens(source: &str) -> Vec<UnknownToken> {
     found
 }
 
+/// The `_` of each top-level `= name = _` or `= name: Type = _`, the spelling
+/// of an open fact before `unknown`: its character offset and line.
+fn open_fact_wildcards(source: &str) -> Vec<(usize, usize)> {
+    if !source.contains('_') {
+        return Vec::new();
+    }
+    let tokens = crate::Lexer::new(source).tokenize();
+    let chars: Vec<char> = source.chars().collect();
+    let starts = source_line_starts(&chars);
+    let bom = usize::from(chars.first() == Some(&'\u{feff}'));
+    let ends_statement = |index: usize| {
+        tokens.get(index).is_none_or(|token| {
+            matches!(token.kind, crate::TokenKind::Semi | crate::TokenKind::Eof)
+        })
+    };
+    let mut found = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        if token.kind != crate::TokenKind::Eq
+            || tokens.get(index + 1).map(|name| name.kind) != Some(crate::TokenKind::Ident)
+        {
+            continue;
+        }
+        // The binding's own `=`: the first `=` operator on its line.
+        let Some(assign) = (index + 2..tokens.len())
+            .take_while(|at| tokens[*at].line == token.line && !ends_statement(*at))
+            .find(|at| tokens[*at].kind == crate::TokenKind::Op && tokens[*at].text == "=")
+        else {
+            continue;
+        };
+        let Some(wildcard) = tokens.get(assign + 1) else {
+            continue;
+        };
+        if wildcard.kind != crate::TokenKind::Ident
+            || wildcard.source_text != "_"
+            || !ends_statement(assign + 2)
+        {
+            continue;
+        }
+        let Some(start) = wildcard
+            .line
+            .checked_sub(1)
+            .and_then(|line| starts.get(line))
+        else {
+            continue;
+        };
+        let offset =
+            start + wildcard.col.saturating_sub(1) + if wildcard.line == 1 { bom } else { 0 };
+        if chars.get(offset) == Some(&'_') {
+            found.push((offset, wildcard.line));
+        }
+    }
+    found
+}
+
 /// A field provided by another entry, in the string form: `@ field(entry =
 /// "e", subject = "a.b")` or a field record's `entry = Some("e"), subject =
 /// Some("a.b")`.
@@ -1920,6 +1974,12 @@ pub fn migrate_needs(source: &str, path: &Path, program: &MigrationProgram) -> N
             &mut listed,
         );
     }
+    for (offset, line) in open_fact_wildcards(source) {
+        rewritten.push(format!(
+            "{line}: wrote `_` as `unknown`: a value not known yet is `unknown`; `_` is only a pattern"
+        ));
+        edits.push((offset, offset + 1, "unknown".to_string()));
+    }
     let unknowns = unknown_tokens(source);
     if program.names_unknown || unknowns.iter().any(|token| token.named) {
         let taken = program.has_unknown_ || lexes_identifier(source, "unknown_");
@@ -2192,6 +2252,17 @@ Guide text.
             "1: renamed `unknown` to `unknown_`: `unknown` is a reserved word in 0.5"
         );
         assert!(migrated.listed.is_empty(), "{:?}", migrated.listed);
+    }
+
+    #[test]
+    fn a_binding_to_a_wildcard_becomes_unknown() {
+        let source = "= rent: Int = _\n= tenants = _\n= kept = [_ok]\n| f(_) -> 1\n";
+        let migrated = migrate_needs(source, Path::new("model.runa"), &needs_program(source));
+        assert_eq!(
+            migrated.source,
+            "= rent: Int = unknown\n= tenants = unknown\n= kept = [_ok]\n| f(_) -> 1\n"
+        );
+        assert_eq!(migrated.rewritten.len(), 2, "{:?}", migrated.rewritten);
     }
 
     #[test]

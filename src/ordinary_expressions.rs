@@ -25,15 +25,25 @@ impl TypeChecker {
     }
 
     /// `_` is a pattern; a statement or binding whose whole value is `_`
-    /// has nothing to evaluate.
-    pub(super) fn reject_wildcard_value(&mut self, expression: &Expr) {
-        if matches!(&expression.kind, ExprKind::Var(name) if name == "_") {
-            self.error_at_expr(
-                expression,
-                "`_` matches anything in a pattern but has no value here; write a name or a value"
-                    .to_string(),
-            );
+    /// has nothing to evaluate. A binding to `_` is the old spelling of an
+    /// open fact, which is written `unknown`.
+    pub(super) fn reject_wildcard_value(
+        &mut self,
+        expression: &Expr,
+        binding: Option<(&Pat, Option<&Ty>)>,
+    ) {
+        if !matches!(&expression.kind, ExprKind::Var(name) if name == "_") {
+            return;
         }
+        let message = match binding {
+            Some((Pat::Var(name), ty)) => format!(
+                "`_` matches anything in a pattern but has no value here; a value not known yet is written `unknown`, as in `= {name}{} = unknown`",
+                ty.map(|ty| format!(": {ty}")).unwrap_or_default()
+            ),
+            _ => "`_` matches anything in a pattern but has no value here; write a name or a value"
+                .to_string(),
+        };
+        self.error_at_expr(expression, message);
     }
 
     pub(super) fn check_binary_expression(
