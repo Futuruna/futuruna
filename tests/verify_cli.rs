@@ -1238,3 +1238,17 @@ fn smt_scripts_grow_linearly_with_a_case_law_model() {
         "a {small_source} byte model has a {small_script} byte script, a {large_source} byte model a {large_script} byte script"
     );
 }
+
+#[test]
+fn an_unknown_in_an_imported_file_leaves_other_claims_provable() {
+    if Command::new("z3").arg("--version").output().is_err() {
+        return;
+    }
+    let claim = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/verify/imported_unknown_claim.runa");
+    let output = run_runa(&["verify", claim.to_str().unwrap()]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(stdout.contains("1 of 1 invariant(s) proved"), "{stdout}");
+    assert!(!stdout.contains("unknown sort"), "{stdout}");
+}

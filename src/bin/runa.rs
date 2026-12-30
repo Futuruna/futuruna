@@ -19517,6 +19517,36 @@ fn smt_type_parameter(parameter: &str) -> String {
     smt_symbol(&format!("runa_t_{parameter}"))
 }
 
+/// Whether `ty`, a field type of a datatype with `parameters`, names only
+/// sorts z3 knows: the scalars, collections (encoded as `Int`), type
+/// parameters and the datatypes in `declared`.
+fn smt_sort_declared(ty: &Ty, parameters: &[String], declared: &BTreeSet<String>) -> bool {
+    match ty {
+        Ty::Name(name) | Ty::Var(name) => {
+            parameters.contains(name)
+                || matches!(name.as_str(), "Int" | "Float" | "Bool" | "String")
+                || smt_is_collection_type(name)
+                || declared.contains(name)
+        }
+        Ty::App(constructor, arguments) => match constructor.as_ref() {
+            Ty::Name(name) if smt_is_collection_type(name) => true,
+            constructor => {
+                smt_sort_declared(constructor, parameters, declared)
+                    && arguments
+                        .iter()
+                        .all(|argument| smt_sort_declared(argument, parameters, declared))
+            }
+        },
+        Ty::Optional(inner) => {
+            declared.contains("Option") && smt_sort_declared(inner, parameters, declared)
+        }
+        Ty::Ref(inner) | Ty::MutRef(inner) | Ty::Shared(inner) => {
+            smt_sort_declared(inner, parameters, declared)
+        }
+        _ => true,
+    }
+}
+
 /// Builtin collections have no SMT sort; a datatype field of one keeps the
 /// placeholder sort Int, and the support check refuses every read of it.
 fn smt_is_collection_type(name: &str) -> bool {
@@ -21914,6 +21944,34 @@ fn verify_with_z3(
             .cloned()
             .unwrap_or_default()
     };
+    // A datatype whose fields name a sort no declared datatype gives (a host
+    // type such as `Path`, or a type the encoding leaves out) cannot be
+    // declared, and z3 would refuse the whole script for every claim. Leave
+    // it, and every datatype that holds it, out; a claim that reads one
+    // fails on its own.
+    let emittable_adts = {
+        let mut emittable: BTreeSet<String> = adts.iter().map(|(name, _)| name.clone()).collect();
+        loop {
+            let refused = adts
+                .iter()
+                .filter(|(name, _)| emittable.contains(name))
+                .filter(|(name, variants)| {
+                    let parameters = type_parameters(name);
+                    variants
+                        .iter()
+                        .flat_map(|variant| variant.fields.iter())
+                        .any(|field| !smt_sort_declared(&field.ty, &parameters, &emittable))
+                })
+                .map(|(name, _)| name.clone())
+                .collect::<Vec<_>>();
+            if refused.is_empty() {
+                break emittable;
+            }
+            for name in refused {
+                emittable.remove(&name);
+            }
+        }
+    };
     let inferred_binding_types = rule_lowerer
         .binding_types
         .values()
@@ -22033,6 +22091,9 @@ fn verify_with_z3(
 
         // Emit ADT datatype declarations
         for (adt_name, variants) in &adts {
+            if !emittable_adts.contains(adt_name) {
+                continue;
+            }
             smt.push_str(&emit_z3_datatype(
                 adt_name,
                 &type_parameters(adt_name),
@@ -22041,6 +22102,13 @@ fn verify_with_z3(
             smt.push('\n');
         }
         for (owner, arguments) in datatype_instances.values() {
+            if !emittable_adts.contains(owner)
+                || !arguments
+                    .iter()
+                    .all(|argument| smt_sort_declared(argument, &[], &emittable_adts))
+            {
+                continue;
+            }
             if let Some((_, variants)) = adts.iter().find(|(name, _)| name == owner) {
                 smt.push_str(&emit_z3_instance_readers(
                     owner,

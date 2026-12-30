@@ -1,0 +1,3 @@
+@ import ./imported_unknown_lib
+
+| keep_is_identity: x -> keep(x) == x
