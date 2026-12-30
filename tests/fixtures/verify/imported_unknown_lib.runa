@@ -1,3 +1,4 @@
+-- roundtrip-skip: an `unknown` runs only in the interpreter
 -- An open fact in an imported file: verifying a claim that never reads it
 -- must not depend on how the needs types encode.
 = rent: Int = unknown
