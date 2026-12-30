@@ -288,6 +288,31 @@ fn values_are_plain_numbers_when_interpreted() {
     );
 }
 
+fn without_string_literals(rust: &str) -> String {
+    let mut code = String::with_capacity(rust.len());
+    // A `'"'` character literal does not open a string.
+    let rust = rust.replace("'\"'", "'q'");
+    let mut chars = rust.chars();
+    while let Some(c) = chars.next() {
+        if c != '"' {
+            code.push(c);
+            continue;
+        }
+        code.push('"');
+        while let Some(inner) = chars.next() {
+            match inner {
+                '\\' => {
+                    chars.next();
+                }
+                '"' => break,
+                _ => {}
+            }
+        }
+        code.push('"');
+    }
+    code
+}
+
 #[test]
 fn generated_rust_compiles_with_units_erased() {
     let output = runa(&["check"], RUNNABLE);
@@ -296,7 +321,9 @@ fn generated_rust_compiles_with_units_erased() {
     assert!(emitted.status.success(), "{}", stderr(&emitted));
     let rust = stdout(&emitted);
     assert!(rust.contains("pub type Ore = i64;"), "{rust}");
-    assert!(!rust.contains("Ore("), "{rust}");
+    // Runtime error messages quote the source line, which may write `Ore(`;
+    // only code outside string literals must have the unit erased.
+    assert!(!without_string_literals(&rust).contains("Ore("), "{rust}");
     // The rule family and the RuleScope member over `Ore` are emitted with
     // their `Int` representation, not skipped.
     assert!(rust.contains("fn fee(x: i64) -> i64"), "{rust}");

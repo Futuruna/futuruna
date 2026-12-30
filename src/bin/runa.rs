@@ -6107,8 +6107,13 @@ fn backend_type_check_artifacts(
 /// rust`/`lib`, `runa wasm`, `runa test --check-codegen`) starts here, so all
 /// of them leave out the same bindings only metadata reads: the checker's
 /// metadata set, which also decides which mixed role lists are no error.
-fn checked_rust_codegen(type_check: &mut TypeCheckArtifacts, filename: &str) -> RustCodegen {
+fn checked_rust_codegen(
+    type_check: &mut TypeCheckArtifacts,
+    filename: &str,
+    source: &str,
+) -> RustCodegen {
     let mut cg = RustCodegen::new();
+    cg.runtime_location_source = Some((filename.to_string(), std::rc::Rc::from(source)));
     cg.install_canonical_rule_metadata(type_check);
     cg.compile_time_metadata_bindings =
         std::mem::take(&mut type_check.compile_time_metadata_bindings);
@@ -6217,7 +6222,7 @@ fn build_native(source: &str, filename: &str, execute: bool, use_prelude: bool) 
             }
             let stmts = type_check.program().clone();
 
-            let mut cg = checked_rust_codegen(&mut type_check, filename);
+            let mut cg = checked_rust_codegen(&mut type_check, filename, source);
             let code = cg.emit_program(&stmts);
 
             let stem = file_stem_for_source(filename, "tau_out");
@@ -6513,7 +6518,7 @@ fn build_wasm(source: &str, filename: &str, use_prelude: bool, target: WasmTarge
                 std::process::exit(1);
             }
 
-            let mut cg = checked_rust_codegen(&mut type_check, filename);
+            let mut cg = checked_rust_codegen(&mut type_check, filename, source);
             cg.lib_mode = true;
             cg.wasm_mode = true;
             let code = cg.emit_program(&stmts);
@@ -13793,7 +13798,7 @@ fn run_codegen_check(dir: &str, use_prelude: bool) {
             continue;
         }
         let stmts = type_check.program().clone();
-        let mut cg = checked_rust_codegen(&mut type_check, &filename);
+        let mut cg = checked_rust_codegen(&mut type_check, &filename, &source);
         let code = cg.emit_program(&stmts);
 
         // Write to temp file
@@ -22722,7 +22727,7 @@ fn check_source(
             }
 
             let stmts = type_check.program().clone();
-            let mut cg = checked_rust_codegen(&mut type_check, filename);
+            let mut cg = checked_rust_codegen(&mut type_check, filename, source);
             let codegen_start = Instant::now();
             let code = cg.emit_program(&stmts);
             trace_compiler_timing("Rust codegen", codegen_start.elapsed());
@@ -23173,7 +23178,7 @@ fn emit_rust_source_fir(source: &str, filename: &str, use_prelude: bool) {
             );
 
             // Also run the `--emit rust` path for comparison
-            let mut cg2 = checked_rust_codegen(&mut type_check, filename);
+            let mut cg2 = checked_rust_codegen(&mut type_check, filename, source);
             let old_code = cg2.emit_program(&stmts);
             println!("// === FIR pipeline output ===");
             print!("{}", code);
@@ -23321,7 +23326,7 @@ fn emit_rust_source(source: &str, filename: &str, use_prelude: bool) {
                 std::process::exit(1);
             }
             let stmts = type_check.program().clone();
-            let mut cg = checked_rust_codegen(&mut type_check, filename);
+            let mut cg = checked_rust_codegen(&mut type_check, filename, source);
             let code = cg.emit_program(&stmts);
             print!("{}", code);
             eprintln!(
@@ -23415,7 +23420,7 @@ fn emit_rust_lib(source: &str, filename: &str, use_prelude: bool) {
                 std::process::exit(1);
             }
             let stmts = type_check.program().clone();
-            let mut cg = checked_rust_codegen(&mut type_check, filename);
+            let mut cg = checked_rust_codegen(&mut type_check, filename, source);
             cg.lib_mode = true;
             cg.library_export_abi = true;
             let code = cg.emit_program(&stmts);
@@ -29664,6 +29669,14 @@ struct RustCodegen {
     cargo_deps: BTreeMap<String, String>,
     /// Raw Rust may depend on files or compile-time environment outside generated source.
     has_raw_rust_blocks: bool,
+    /// The root file's name and text: a runtime error in its code is
+    /// reported at the expression, as the interpreter reports it.
+    runtime_location_source: Option<(String, std::rc::Rc<str>)>,
+    /// Addresses of the statements written in the root file, for the
+    /// program being emitted; only their spans are offsets into its text.
+    root_statement_addresses: Option<(usize, usize)>,
+    /// Whether the statement being emitted is one of those.
+    runtime_location_active: bool,
     /// Source file directory (for resolving @ import paths)
     source_dir: Option<String>,
     /// Already-imported files (prevent cycles)
@@ -34949,6 +34962,9 @@ impl RustCodegen {
             wasm_mode: false,
             cargo_deps: BTreeMap::new(),
             has_raw_rust_blocks: false,
+            runtime_location_source: None,
+            root_statement_addresses: None,
+            runtime_location_active: false,
             source_dir: None,
             imported: BTreeSet::new(),
             qualified_module_instances: BTreeSet::new(),
@@ -39115,6 +39131,22 @@ impl RustCodegen {
             self.prescan_send_target_param_types(&all_stmts);
         }
         let stmts = &all_stmts;
+        // The root file's statements follow the last prelude boundary;
+        // imported declarations precede it. A hash import splices another
+        // file's declarations among the root's, so it disables locations.
+        self.root_statement_addresses = stmts
+            .iter()
+            .rposition(|statement| matches!(statement, Stmt::PreludeBoundary))
+            .filter(|_| {
+                !input_stmts
+                    .iter()
+                    .any(|statement| matches!(statement, Stmt::HashImport(..)))
+            })
+            .map(|boundary| {
+                let root = &stmts[boundary + 1..];
+                let start = root.as_ptr() as usize;
+                (start, start + std::mem::size_of_val(root))
+            });
         self.codegen_invariants.clear();
         for stmt in stmts {
             if let Stmt::Invariant {
@@ -40008,7 +40040,10 @@ fn __futuruna_install_error_hook() {
         for stmt in &fn_stmts {
             match stmt {
                 Stmt::Defn(defn) => {
+                    self.runtime_location_active =
+                        matches!(defn, Defn::Fn { .. }) && self.is_root_statement(stmt);
                     out.push_str(&self.emit_defn(defn));
+                    self.runtime_location_active = false;
                     out.push('\n');
                 }
                 Stmt::RustBlock(code) => {
@@ -40166,7 +40201,9 @@ fn __futuruna_install_error_hook() {
                     if let Stmt::Defn(Defn::Module { name, .. }) = stmt {
                         out.push_str(&cg.emit_module_initialization(name));
                     } else {
+                        cg.runtime_location_active = cg.is_root_statement(stmt);
                         out.push_str(&cg.emit_stmt(stmt));
+                        cg.runtime_location_active = false;
                     }
                     cg.allow_comptime_binding_emit = prev_allow_comptime_binding_emit;
                     if cg.uses_binary_global_env() {
@@ -46777,6 +46814,32 @@ fn __futuruna_install_error_hook() {
                 output
             }),
         )
+    }
+
+    fn is_root_statement(&self, statement: &Stmt) -> bool {
+        let address = statement as *const Stmt as usize;
+        self.root_statement_addresses
+            .is_some_and(|(start, end)| (start..end).contains(&address))
+    }
+
+    /// A runtime error's text: the message, then, for code written in the
+    /// root file, its location and source line as the interpreter shows them.
+    fn runtime_failure_message(&self, message: &str, expression: &Expr) -> String {
+        let Some((filename, source)) = self
+            .runtime_location_source
+            .as_ref()
+            .filter(|_| self.runtime_location_active && !expression.span.is_dummy())
+            .filter(|(_, source)| expression.span.end <= source.chars().count())
+        else {
+            return message.to_string();
+        };
+        let rendered = Diagnostic::error_at(expression.span, message.to_string())
+            .display(source, filename, false);
+        rendered
+            .strip_prefix("error: ")
+            .unwrap_or(&rendered)
+            .trim_end()
+            .to_string()
     }
 
     fn emit_rule_head_compile_error(
@@ -56437,7 +56500,10 @@ fn __futuruna_install_error_hook() {
                             EXPLORE_NATIVE_CLASSIFIER_FAILURE_EXIT_V2
                         )
                     } else {
-                        format!("expect({diagnostic:?})")
+                        format!(
+                            "expect({:?})",
+                            self.runtime_failure_message(diagnostic, expr)
+                        )
                     };
                     return format!(
                         "{{ let __fut_l: i64 = {}; let __fut_r: i64 = {}; __fut_l.{}(__fut_r).{} }}",
@@ -56451,9 +56517,17 @@ fn __futuruna_install_error_hook() {
                     } else {
                         "float remainder by zero"
                     };
+                    // A located message holds source text, whose braces a
+                    // format string would read; pass it as an argument.
+                    let message = self.runtime_failure_message(diagnostic, expr);
+                    let panic = if message == diagnostic {
+                        format!("panic!({message:?})")
+                    } else {
+                        format!("panic!(\"{{}}\", {message:?})")
+                    };
                     return format!(
-                        "{{ let __n: f64 = {}; let __d: f64 = {}; if __d == 0.0 {{ panic!({:?}) }} __n {} __d }}",
-                        l, r, diagnostic, rust_op
+                        "{{ let __n: f64 = {}; let __d: f64 = {}; if __d == 0.0 {{ {} }} __n {} __d }}",
+                        l, r, panic, rust_op
                     );
                 }
                 let operand = |text: String| {

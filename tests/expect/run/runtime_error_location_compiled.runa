@@ -1,0 +1,13 @@
+-- expect-command: run
+-- expect-status: fail
+-- expect-stderr: error: integer division by zero or overflow
+-- expect-stderr: runtime_error_location_compiled.runa:10:5
+-- expect-stderr: |     total / count
+-- roundtrip-skip: compiled code points at the failing expression in the function; the interpreter points at the call being evaluated
+-- A runtime error in compiled code names the file, line and column of the
+-- expression that failed and shows its line, as the interpreter does.
+> average(total: Int, count: Int) -> Int {
+    total / count
+}
+
+@ print(show(average(10, 0)))
