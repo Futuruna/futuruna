@@ -141,6 +141,49 @@ impl Interpreter {
         }
     }
 
+    /// A top-level effect statement under `--keep-going`: a user fault in it
+    /// is reported on stderr and the program goes on. The evaluation context
+    /// and call depths are restored to what they were before the statement.
+    pub(super) fn eval_effect_statement_going_on(
+        &mut self,
+        expression: &Expr,
+        env: &Env,
+        color: bool,
+    ) -> Value {
+        let context = self.runtime_diagnostic_context.clone();
+        let function_depth = self.runtime_function_call_depth.get();
+        let rule_depth = self.runtime_rule_call_depth.get();
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.eval(expression, env)));
+        match result {
+            Ok(value) => value,
+            Err(payload) => match payload.downcast::<RuntimeUserError>() {
+                Ok(error) => {
+                    self.runtime_diagnostic_context = context;
+                    self.runtime_function_call_depth.set(function_depth);
+                    self.runtime_rule_call_depth.set(rule_depth);
+                    self.stopped_statements += 1;
+                    let diagnostic = error.0;
+                    match &diagnostic.origin {
+                        Some(origin) => eprint!(
+                            "{}",
+                            diagnostic.display(
+                                &origin.source,
+                                &origin.path.to_string_lossy(),
+                                color
+                            )
+                        ),
+                        None => eprintln!("error: {}", diagnostic.message),
+                    }
+                    use std::io::Write;
+                    let _ = std::io::stdout().flush();
+                    Value::Unit
+                }
+                Err(payload) => std::panic::resume_unwind(payload),
+            },
+        }
+    }
+
     pub(super) fn ordinary_runtime_fail(&self, message: String) -> ! {
         // A function renamed for its import scope reads as written.
         let message = function_display_text(&message).into_owned();

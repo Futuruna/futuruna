@@ -125,6 +125,8 @@ imports from it report an error that asks you to run `runa fetch`.
 ## Build and run
 
 ```bash
+runa src/main.runa         # Interpret
+runa src/main.runa --keep-going # Interpret; an @ statement that stops does not end the run
 runa run src/main.runa     # Compile + execute
 runa build src/main.runa   # Compile to native binary → ./main
 runa check src/main.runa   # Full frontend + generated Rust validation
@@ -133,6 +135,12 @@ runa emit src/main.runa    # Show generated Rust
 runa test                  # Run all tests/*.runa
 runa test tests/tax.runa   # Run one test file
 ```
+
+A runtime error ends the program where it happens. With `--keep-going`, the
+interpreter reports an error in a top-level `@` statement, such as
+`@ print(show(tax(case)))`, and goes on with the next statement; the run still
+exits with status 1. An error in a binding still ends the program, since later
+statements may read it.
 
 `runa build FILE` names the binary after the source file and writes it to the
 directory the command runs in, whatever directory the source is in: from the

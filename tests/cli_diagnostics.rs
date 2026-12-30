@@ -97,6 +97,34 @@ fn helper_faults_point_to_the_invocation_and_keep_completed_effects() {
 }
 
 #[test]
+fn keep_going_reports_each_stopped_effect_and_runs_the_next() {
+    let fixture = Fixture::new(
+        "> broken() -> Int { head([]) }\n= rent: Int = unknown\n@ print(\"before\")\n@ print(show(broken()))\n@ print(rent)\n@ print(\"after\")\n",
+    );
+    let output = fixture.run(&["--keep-going"], true);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(output.stdout, b"before\nafter\n", "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let file = fixture.0.display();
+    assert!(
+        stderr.contains("head: empty list") && stderr.contains(&format!("{file}:4:")),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("is read before a query places it in a case")
+            && stderr.contains(&format!("{file}:5:")),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("panicked at"), "{stderr}");
+
+    // A binding that stops still ends the program.
+    let binding = Fixture::new("= xs = []\n= first = head(xs)\n@ print(\"after\")\n");
+    let output = binding.run(&["--keep-going"], true);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+}
+
+#[test]
 fn successful_checks_respect_no_color_and_redirected_streams() {
     let fixture = Fixture::new("-- expect-command: check\n-- expect-status: pass\n> identity(value: Int) -> Int { value }\n");
     for no_color in [true, false] {

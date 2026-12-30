@@ -197,6 +197,7 @@ fn main_inner() {
     let mut filename = None;
     let mut use_prelude = true;
     let mut test_compile = false; // --run flag for `runa test --run`
+    let mut keep_going = false; // --keep-going flag for `runa FILE`
     let mut verify_mode = false; // --verify flag for `runa from-rust --verify`
     let mut fmt_check = false; // --check flag for `runa fmt --check`
     let mut fmt_migrate = false; // --migrate flag for `runa fmt --migrate`
@@ -267,6 +268,10 @@ fn main_inner() {
             }
             "--run" if mode == "test" => {
                 test_compile = true;
+                i += 1;
+            }
+            "--keep-going" if mode == "interpret" => {
+                keep_going = true;
                 i += 1;
             }
             "--run" if mode == "test-file" => {
@@ -848,6 +853,7 @@ fn main_inner() {
                 eprintln!("Options:");
                 eprintln!("  --version     Show version");
                 eprintln!("  --no-prelude  Don't auto-import standard prelude");
+                eprintln!("  --keep-going  With `runa FILE`: report an `@` statement that stops and run the next");
                 eprintln!("  check --frontend  Run frontend validation only");
                 eprintln!("  check --json      Emit one structured diagnostic report");
                 eprintln!("  check --build-deps  Let Cargo download and build @ depend crates");
@@ -1544,7 +1550,7 @@ fn main_inner() {
                         explore_assumed_checkpoint,
                         explore_assume_verified_result_rows,
                     ),
-                    _ => run_source(&source, path, use_prelude),
+                    _ => run_source(&source, path, use_prelude, keep_going),
                 }
             }
             Err(e) => {
@@ -7458,7 +7464,7 @@ fn print_meta_diagnostics(index: &MetaIndex, filename: &str) {
     }
 }
 
-fn run_source(source: &str, filename: &str, use_prelude: bool) {
+fn run_source(source: &str, filename: &str, use_prelude: bool, keep_going: bool) {
     // Tokenize
     let mut lexer = Lexer::new(source);
     let tokens = lexer.tokenize();
@@ -7507,6 +7513,7 @@ fn run_source(source: &str, filename: &str, use_prelude: bool) {
             let mut interp = Interpreter::for_checked(&artifacts);
             // Set source directory for @ import resolution
             interp.source_dir = source_dir_for(filename);
+            interp.keep_going = keep_going.then(should_use_color);
             let mut env = interp.default_env();
             // A program's output is what it prints, in both execution modes.
             if let Err(diagnostic) =
@@ -7516,6 +7523,10 @@ fn run_source(source: &str, filename: &str, use_prelude: bool) {
                     "{}",
                     diagnostic.display(source, filename, should_use_color())
                 );
+                std::process::exit(1);
+            }
+            // Under --keep-going a stopped `@` statement still fails the run.
+            if interp.stopped_statements > 0 {
                 std::process::exit(1);
             }
         }

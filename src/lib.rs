@@ -18620,6 +18620,12 @@ pub struct Interpreter {
     pub(crate) rng_state: u64,
     /// Suppress stdout output (for comptime evaluation during codegen)
     pub suppress_output: bool,
+    /// `runa FILE --keep-going`: a top-level effect statement (`@ print(...)`)
+    /// that stops reports its error and the program goes on with the next
+    /// statement. `Some(color)` turns it on.
+    pub keep_going: Option<bool>,
+    /// How many top-level effect statements stopped under `keep_going`.
+    pub stopped_statements: usize,
     /// Exact developer previews execute ordinary interpreter semantics but
     /// must never perform observable effects while exhausting assignments.
     exhaustive_preview_forbid_effects: bool,
@@ -18867,6 +18873,8 @@ impl Interpreter {
             runtime_function_call_depth: Rc::new(Cell::new(0)),
             rng_state: 0x12345678_9abcdef0,
             suppress_output: false,
+            keep_going: None,
+            stopped_statements: 0,
             exhaustive_preview_forbid_effects: false,
             exhaustive_preview_error: RefCell::new(None),
             host_effects_denied: None,
@@ -23670,7 +23678,15 @@ impl Interpreter {
                         last = Value::Unit;
                         continue;
                     }
-                    last = self.eval(expr, env);
+                    last = match self.keep_going {
+                        Some(color)
+                            if order_value_bindings
+                                && matches!(expr.kind, ExprKind::Effect(..)) =>
+                        {
+                            self.eval_effect_statement_going_on(expr, env, color)
+                        }
+                        _ => self.eval(expr, env),
+                    };
                 }
                 Stmt::Annot(_, _) => {}
                 Stmt::PreludeBoundary | Stmt::Use(_) => {}
