@@ -25167,6 +25167,12 @@ impl Interpreter {
                     if let Some(result) = self.partial_binop(op, &l, &r) {
                         return result;
                     }
+                } else if matches!(l, Value::Unknown(_)) || matches!(r, Value::Unknown(_)) {
+                    // Outside a query an operator reads the `unknown`: say
+                    // which, as `show` does, not that the operands are wrong.
+                    if let Some(result) = self.unplaced_unknown_values(&[&l, &r], false) {
+                        return result;
+                    }
                 }
                 self.eval_binop(op, l, r)
             }

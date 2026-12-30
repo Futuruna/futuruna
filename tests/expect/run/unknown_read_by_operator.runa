@@ -1,0 +1,8 @@
+-- expect-command: interp
+-- expect-status: fail
+-- expect-stderr: unknown_read_by_operator.runa:6 is read before a query places it in a case
+-- expect-stderr-not: unsupported operands
+-- An operator that reads an `unknown` outside a query names it, as `show` does.
+= rent: Int = unknown
+= tax = rent * 2
+@ print(show(tax))
