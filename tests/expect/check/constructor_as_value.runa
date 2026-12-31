@@ -1,0 +1,10 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: uses the constructor `Note` as a value, which compiled code cannot do
+-- expect-stderr-not: compiler bug
+-- roundtrip-skip: compiled code cannot hold a constructor as a value; the interpreter runs the program
+# Note(n: Int)
+
+= note = Note
+
+@ print(show(note(3)))

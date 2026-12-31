@@ -1,0 +1,10 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: undefined variable `personan`
+-- expect-stderr-not: compiler bug
+| row("ann", "car")
+| stamp("ann")
+> checked(person: String) -> Bool { True }
+| stamped(person) -> row(person, _), stamp(person), checked(personan)
+
+@ print(show(findall(person, stamped(person))))

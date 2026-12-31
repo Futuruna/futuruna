@@ -1,0 +1,8 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `assert` on its own names the function and does nothing; call it as `assert(...)`
+-- expect-stderr-not: compiler bug
+= total = 3
+
+assert
+@ print(show(total))

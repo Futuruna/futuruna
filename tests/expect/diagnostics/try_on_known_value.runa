@@ -1,0 +1,7 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `?` unwraps a Result or Option, but this value is a `String`; use the value without `?`
+-- expect-stderr-not: compiler bug
+= name = "Ann"
+
+@ print(name?)

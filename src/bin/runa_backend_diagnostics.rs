@@ -322,6 +322,18 @@ fn known_native_limitation(declaration: &str, rustc_message: &str) -> Option<Str
             ));
         }
     }
+    // `= note = Note` for a constructor with fields: the interpreter holds
+    // the constructor as a function value.
+    if let Some(constructor) = rustc_message
+        .strip_prefix("expected value, found struct variant `")
+        .or_else(|| rustc_message.strip_prefix("expected value, found struct `"))
+        .and_then(|rest| rest.strip_suffix('`'))
+    {
+        let constructor = constructor.rsplit("::").next().unwrap_or(constructor);
+        return Some(format!(
+            "{declaration} uses the constructor `{constructor}` as a value, which compiled code cannot do; build a value with `{constructor}(...)`, or pass a lambda that does. The interpreter runs the program"
+        ));
+    }
     // `# Role(a) = Marker`: a type parameter no field uses. Rust refuses a
     // type parameter its enum never holds.
     if let Some(rest) = rustc_message.strip_prefix("type parameter `") {

@@ -1,0 +1,7 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: a String value is followed by `(...)` as if it were a function; write an operator between them, such as `+`
+-- expect-stderr-not: compiler bug
+= label = "x"
+
+@ print("replay "(label))

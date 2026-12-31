@@ -64187,6 +64187,14 @@ impl TypeChecker {
             }
             Stmt::Expr(expr) => {
                 self.reject_wildcard_value(expr, None);
+                if let Some(name) = self.bare_function_name(expr) {
+                    self.error_at_expr(
+                        expr,
+                        format!(
+                            "`{name}` on its own names the function and does nothing; call it as `{name}(...)`"
+                        ),
+                    );
+                }
                 self.check_expr(expr, None);
             }
             Stmt::Send(target, msg) => {
@@ -64461,6 +64469,21 @@ impl TypeChecker {
                         self.check_expr(value, _in_fn);
                     }
                     return;
+                }
+                if let ExprKind::Lit(literal) = &func.kind {
+                    let kind = match literal {
+                        Literal::Int(_) => "an Int",
+                        Literal::Float(_) => "a Float",
+                        Literal::Str(_) => "a String",
+                        Literal::Char(_) => "a Char",
+                        Literal::Bool(_) => "a Bool",
+                    };
+                    self.error_at_expr(
+                        expr,
+                        format!(
+                            "{kind} value is followed by `(...)` as if it were a function; write an operator between them, such as `+`"
+                        ),
+                    );
                 }
                 if matches!(&func.kind, ExprKind::Var(name) if name == PATHOF_MARKER) {
                     self.check_pathof_expr(expr, args);
@@ -65154,6 +65177,19 @@ impl TypeChecker {
                             "`{name}?` applies `?` to the function `{name}`, but `?` unwraps a Result or Option; call the function as `{name}(...)`, and write `?` after the call when it returns a Result or Option"
                         ),
                     );
+                } else if let Some(ty) = self.infer_expr_type_name(inner).filter(|ty| {
+                    let head = ty.split('(').next().unwrap_or(ty);
+                    matches!(
+                        head,
+                        "Int" | "Float" | "String" | "Char" | "Bool" | "List" | "Map" | "Set"
+                    )
+                }) {
+                    self.error_at_expr(
+                        expr,
+                        format!(
+                            "`?` unwraps a Result or Option, but this value is a `{ty}`; use the value without `?`"
+                        ),
+                    );
                 }
                 self.check_expr(inner, _in_fn);
             }
@@ -65511,7 +65547,13 @@ impl TypeChecker {
             std::slice::from_ref(body)
         };
         for goal in goals {
-            if let ExprKind::App(_, arguments) = &goal.kind {
+            if let ExprKind::App(callee, arguments) = &goal.kind {
+                // A `>` function takes values; only a relation goal gives a
+                // rule variable one.
+                if matches!(&callee.kind, ExprKind::Var(name) if self.user_functions.contains(name))
+                {
+                    continue;
+                }
                 for argument in arguments {
                     if let ExprKind::Var(name) = &argument.kind {
                         if Interpreter::is_rule_variable_name(name) {
