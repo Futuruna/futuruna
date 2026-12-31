@@ -1,0 +1,9 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `Shared` takes fields, so on its own it is a constructor, not a `Legacy`; build the value with `Shared(legacy_value = ...)`
+-- expect-stderr-not: compiler bug
+# Legacy = Shared(legacy_value: Int) | LegacyOnly
+
+= legacy: Legacy = Shared
+
+@ print(show(legacy))

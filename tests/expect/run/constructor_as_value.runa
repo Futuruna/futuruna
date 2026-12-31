@@ -1,0 +1,16 @@
+-- expect-command: run
+-- expect-status: pass
+-- expect-stdout: Note(n: 3)
+-- expect-stdout: [Note(n: 1), Note(n: 2)]
+-- expect-stdout: Circle(r: 4)
+-- expect-stdout: [Square(side: 5)]
+# Note(n: Int)
+# Shape = Circle(r: Int) | Square(side: Int)
+
+= note = Note
+= circle = Circle
+
+@ print(show(note(3)))
+@ print(show(map([1, 2], Note)))
+@ print(show(circle(4)))
+@ print(show(map([5], Square)))

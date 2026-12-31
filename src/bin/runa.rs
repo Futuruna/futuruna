@@ -29756,6 +29756,10 @@ struct RustCodegen {
     root_statement_addresses: Option<(usize, usize)>,
     /// Whether the statement being emitted is one of those.
     runtime_location_active: bool,
+    /// Set while a call emits its callee: a constructor there is called,
+    /// not taken as a function value (see the `ExprKind::Var` arm of
+    /// `emit_expr`).
+    emitting_callee: bool,
     /// Source file directory (for resolving @ import paths)
     source_dir: Option<String>,
     /// Already-imported files (prevent cycles)
@@ -31414,6 +31418,23 @@ impl<'a> LoweringCtx<'a> {
         }
     }
 
+    /// A name as it stands: a binding, a function, or a constructor.
+    fn lower_var(&mut self, expr: &Expr, name: &str) -> FirExpr {
+        let ty = self
+            .builtin_constructor_var_ty(name)
+            .unwrap_or_else(|| self.var_ty(name));
+        let mode = if self.types.variant_parent.contains_key(name) || name == "None" {
+            VarMode::Move
+        } else {
+            self.var_mode(name)
+        };
+        FirExpr {
+            kind: FirExprKind::Var(name.to_string(), mode),
+            span: expr.span,
+            ty,
+        }
+    }
+
     /// Lower a closure. `first_param_ty` types an unannotated first parameter
     /// when the caller knows the value it is applied to.
     fn lower_lambda(
@@ -31462,24 +31483,41 @@ impl<'a> LoweringCtx<'a> {
             return self.lower_expr(&reference);
         }
         match &expr.kind {
-            ExprKind::Var(name) => {
-                let ty = self
-                    .builtin_constructor_var_ty(name)
-                    .unwrap_or_else(|| self.var_ty(name));
-                if self.types.variant_parent.contains_key(name.as_str()) || name == "None" {
-                    FirExpr {
-                        kind: FirExprKind::Var(name.clone(), VarMode::Move),
-                        span: expr.span,
-                        ty,
+            // `= note = Note` or `map(xs, Note)`: a constructor with named
+            // fields is a function value in the interpreter. Rust has no
+            // value for a struct (variant), so it becomes the closure
+            // `|a0, ...| Note(a0, ...)`. A positional one is already a Rust
+            // function.
+            ExprKind::Var(name) if !self.type_env.contains_key(name) => {
+                match self.types.variant_fields.get(name) {
+                    Some(fields)
+                        if !fields.is_empty()
+                            && !self
+                                .types
+                                .variant_positional
+                                .get(name)
+                                .copied()
+                                .unwrap_or(false) =>
+                    {
+                        let params = (0..fields.len())
+                            .map(|index| Param {
+                                name: format!("__fut_field_{index}"),
+                                ty: None,
+                                inout: false,
+                            })
+                            .collect::<Vec<_>>();
+                        let arguments = params
+                            .iter()
+                            .map(|param| Expr::new(ExprKind::Var(param.name.clone()), expr.span))
+                            .collect();
+                        let body =
+                            Expr::new(ExprKind::App(Box::new(expr.clone()), arguments), expr.span);
+                        self.lower_lambda(expr, &params, &body, None)
                     }
-                } else {
-                    FirExpr {
-                        kind: FirExprKind::Var(name.clone(), self.var_mode(name)),
-                        span: expr.span,
-                        ty,
-                    }
+                    _ => self.lower_var(expr, name),
                 }
             }
+            ExprKind::Var(name) => self.lower_var(expr, name),
             ExprKind::Lit(lit) => {
                 let ty = Self::literal_ty(lit);
                 FirExpr {
@@ -31527,7 +31565,10 @@ impl<'a> LoweringCtx<'a> {
                         }),
                     _ => None,
                 };
-                let mut fir_func = self.lower_expr(func);
+                let mut fir_func = match &func.kind {
+                    ExprKind::Var(name) => self.lower_var(func, name),
+                    _ => self.lower_expr(func),
+                };
                 if let ExprKind::Var(name) = &func.kind {
                     if let Some(fn_ty) = self
                         .types
@@ -35044,6 +35085,7 @@ impl RustCodegen {
             runtime_location_source: None,
             root_statement_addresses: None,
             runtime_location_active: false,
+            emitting_callee: false,
             source_dir: None,
             imported: BTreeSet::new(),
             qualified_module_instances: BTreeSet::new(),
@@ -55027,6 +55069,46 @@ fn __futuruna_install_error_hook() {
         }
         match &expr.kind {
             ExprKind::Var(name) => {
+                // `= note = Note` or `map(xs, Note)`: a constructor with
+                // named fields is a function value in the interpreter. Rust
+                // has no value for a struct (variant), so it becomes the
+                // closure `|a0, ...| Note(a0, ...)`. A positional one is
+                // already a Rust function, and a called one is emitted as
+                // the call.
+                let callee = std::mem::take(&mut self.emitting_callee);
+                if let Some(arity) =
+                    self.types
+                        .variant_fields
+                        .get(name)
+                        .map(Vec::len)
+                        .filter(|arity| {
+                            !callee
+                                && *arity > 0
+                                && !self
+                                    .types
+                                    .variant_positional
+                                    .get(name)
+                                    .copied()
+                                    .unwrap_or(false)
+                                && !self.var_types.contains_key(name)
+                                && !self.local_bindings.contains(name.as_str())
+                        })
+                {
+                    let params = (0..arity)
+                        .map(|index| format!("__fut_field_{index}"))
+                        .collect::<Vec<_>>();
+                    let call = Expr::new(
+                        ExprKind::App(
+                            Box::new(expr.clone()),
+                            params
+                                .iter()
+                                .map(|param| Expr::new(ExprKind::Var(param.clone()), expr.span))
+                                .collect(),
+                        ),
+                        expr.span,
+                    );
+                    return format!("(|{}| {})", params.join(", "), self.emit_expr(&call));
+                }
                 // Nullary constructor
                 if let Some(parent) = self.types.variant_parent.get(name.as_str()) {
                     return self
@@ -56373,6 +56455,10 @@ fn __futuruna_install_error_hook() {
                     _ if emitted_rule_target.is_some() => emitted_rule_target.unwrap(),
                     ExprKind::Field(module, name) if is_qualified_module_call => {
                         format!("{}::{}", self.emit_module_path(module), sanitize_name(name))
+                    }
+                    ExprKind::Var(_) => {
+                        self.emitting_callee = true;
+                        self.emit_expr(func)
                     }
                     _ => self.emit_expr(func),
                 };

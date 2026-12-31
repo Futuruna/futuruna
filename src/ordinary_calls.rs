@@ -476,6 +476,29 @@ impl TypeChecker {
         if self.unit_literal_fits(value, declared) {
             return;
         }
+        // `= legacy: Legacy = Shared` where `Shared` has fields: the bare
+        // name is the constructor function, not a `Legacy`.
+        if let (ExprKind::Var(name), Ty::Name(_) | Ty::App(..)) = (&value.kind, declared) {
+            let parent = declared.to_string();
+            if let Some(signature) = self
+                .constructor_signature_for_parent(name, Some(&parent))
+                .filter(|signature| signature.arity() > 0)
+            {
+                let fields = signature
+                    .fields
+                    .iter()
+                    .map(|field| format!("{field} = ..."))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                self.error_at_expr(
+                    value,
+                    format!(
+                        "`{name}` takes fields, so on its own it is a constructor, not a `{parent}`; build the value with `{name}({fields})`"
+                    ),
+                );
+                return;
+            }
+        }
         let Some(actual) = self.ordinary_expression_type(value) else {
             return;
         };
