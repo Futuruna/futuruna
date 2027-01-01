@@ -9,6 +9,9 @@
 # multi-file examples import each other. Blocks with `@ rust` run natively
 # (`runa run`); all others run in the interpreter. Each checked block that
 # `runa fmt` changes is run again after formatting and must print the same.
+# Each block that ran in the interpreter is also compiled (`runa run`) and
+# must print the same lines, unless the compiler refuses it for a documented
+# limit of compiled code.
 #
 # Usage: scripts/docs-oracle.sh [markdown files...]
 # Defaults to docs/tutorial/*.md and docs/reference/*.md.
@@ -75,6 +78,10 @@ def run(path, native, cwd):
 
 failures = []
 checked = 0
+compiled_checked = 0
+compiled_refused = 0
+# What `runa run` says when a program is outside compiled code by design.
+documented_limits = ("runs in the interpreter", "compiled code cannot")
 for markdown in sys.argv[1:]:
     project = tempfile.mkdtemp(prefix="futuruna-docs-oracle-")
     try:
@@ -115,11 +122,28 @@ for markdown in sys.argv[1:]:
                     print(f"FAIL {location}: output changed after runa fmt")
                     continue
             os.remove(formatted_path)
+            if not native:
+                compiled_status, compiled_output = run(relative, True, project)
+                if compiled_status != 0 and any(limit in (compiled_output or "") for limit in documented_limits):
+                    compiled_refused += 1
+                else:
+                    compiled_checked += 1
+                    compiled = [line.rstrip() for line in (compiled_output or "").split("\n")] if compiled_status == 0 else None
+                    while compiled and compiled[-1] == "":
+                        compiled.pop()
+                    if compiled != expected:
+                        failures.append(location + " (compiled)")
+                        print(f"FAIL {location}: compiled output differs")
+                        print("  expected: " + " | ".join(expected))
+                        print("  compiled: " + (" | ".join(compiled) if compiled is not None
+                                                else f"exit {compiled_status}: {(compiled_output or '').strip()[:400]}"))
+                        continue
             print(f"ok   {location}")
     finally:
         shutil.rmtree(project, ignore_errors=True)
 
 print(f"\ndocs-oracle: {checked - len(failures)} of {checked} documented outputs match")
+print(f"docs-oracle: compiled {compiled_checked} interpreted blocks; {compiled_refused} are outside compiled code by a documented limit")
 if failures:
     for failure in failures:
         print(f"  - {failure}")

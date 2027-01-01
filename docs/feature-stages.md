@@ -135,7 +135,7 @@ evaluates every invariant `verify` proves in its test corpus on boundary inputs
 (`0`, `-1`, the largest and smallest `Int`), the fmt oracle compares program
 output and `runa meta --json` before and after formatting, and
 `scripts/docs-oracle.sh` runs every documentation example that states its
-expected output.
+expected output, in the interpreter and compiled.
 
 ## Structured Metadata
 
