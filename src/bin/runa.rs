@@ -46943,6 +46943,67 @@ fn __futuruna_install_error_hook() {
             .is_some_and(|(start, end)| (start..end).contains(&address))
     }
 
+    /// A builtin template whose `panic!(...)` messages end with the source
+    /// location of `call`, when compiled code reports locations (see
+    /// `runtime_failure_message`): `head([])` then says where, as the
+    /// interpreter does.
+    fn located_builtin_template(
+        &self,
+        template: &'static str,
+        call: &Expr,
+    ) -> std::borrow::Cow<'static, str> {
+        const MARKER: &str = "\u{0}";
+        let located = self.runtime_failure_message(MARKER, call);
+        let Some(tail) = located.strip_prefix(MARKER).filter(|tail| !tail.is_empty()) else {
+            return std::borrow::Cow::Borrowed(template);
+        };
+        // `{N}` in the location text would read as a template slot.
+        let tail = format!("{tail:?}").replace('{', "\\u{7b}");
+        let mut out = String::with_capacity(template.len() + tail.len());
+        let mut rest = template;
+        while let Some(start) = rest.find("panic!(\"") {
+            let format_start = start + "panic!(\"".len();
+            let mut format_end = None;
+            let mut escaped = false;
+            for (offset, character) in rest[format_start..].char_indices() {
+                match character {
+                    _ if escaped => escaped = false,
+                    '\\' => escaped = true,
+                    '"' => {
+                        format_end = Some(format_start + offset);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            let Some(format_end) = format_end else { break };
+            let mut depth = 1usize;
+            let mut close = None;
+            for (offset, character) in rest[format_end + 1..].char_indices() {
+                match character {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            close = Some(format_end + 1 + offset);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let Some(close) = close else { break };
+            out.push_str(&rest[..format_end]);
+            out.push_str("{}");
+            out.push_str(&rest[format_end..close]);
+            out.push_str(", ");
+            out.push_str(&tail);
+            rest = &rest[close..];
+        }
+        out.push_str(rest);
+        std::borrow::Cow::Owned(out)
+    }
+
     /// A runtime error's text: the message, then, for code written in the
     /// root file, its location and source line as the interpreter shows them.
     fn runtime_failure_message(&self, message: &str, expression: &Expr) -> String {
@@ -55642,7 +55703,8 @@ fn __futuruna_install_error_hook() {
                             }) if elems.is_empty()
                         )
                     {
-                        return "panic!(\"head: empty list\")".to_string();
+                        let message = self.runtime_failure_message("head: empty list", expr);
+                        return format!("panic!(\"{{}}\", {message:?})");
                     }
                     if builtin_visible
                         && name == "nth"
@@ -56249,7 +56311,8 @@ fn __futuruna_install_error_hook() {
                                     .entry(dep_name.to_string())
                                     .or_insert(dep_ver.to_string());
                             }
-                            let call = apply_builtin_template(def.rust_tpl, &args_str);
+                            let template = self.located_builtin_template(def.rust_tpl, expr);
+                            let call = apply_builtin_template(&template, &args_str);
                             if name == "http_serve" && args_str[1].contains("__fut_globals_shared")
                             {
                                 // The server never returns, so the snapshot

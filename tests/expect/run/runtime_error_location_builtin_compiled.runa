@@ -1,0 +1,10 @@
+-- expect-command: run
+-- expect-status: fail
+-- expect-stderr: error: index out of bounds: 3 (len 1)
+-- expect-stderr: runtime_error_location_builtin_compiled.runa:9:5
+-- expect-stderr: |     nth(values, 3)
+= values = [1]
+
+@ print(show(
+    nth(values, 3)
+))
