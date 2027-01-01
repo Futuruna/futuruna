@@ -49274,6 +49274,9 @@ fn __futuruna_install_error_hook() {
                                     self.function_param_fir_ty(name, idx)
                                         .and_then(|ty| Self::fir_type_to_rust(&ty))
                                 })
+                                // `> half(x) -> Float { x / 2.0 }`: an untyped
+                                // parameter takes the type its arithmetic uses.
+                                .or_else(|| self.infer_param_type_from_expr_usage(&p.name, body))
                                 .unwrap_or_else(|| "i64".to_string());
                         self.fn_once_mode = false;
                         if p.inout {
@@ -53296,6 +53299,17 @@ fn __futuruna_install_error_hook() {
 
     /// Recursively check if `param` is used in a context that reveals its type.
     fn infer_param_type_from_expr_usage(&self, param: &str, expr: &Expr) -> Option<String> {
+        self.infer_param_type_from_usage_in(param, expr, &BTreeSet::new())
+    }
+
+    /// `infer_param_type_from_expr_usage` where `floats` names the local
+    /// bindings known to hold a Float.
+    fn infer_param_type_from_usage_in(
+        &self,
+        param: &str,
+        expr: &Expr,
+        floats: &BTreeSet<String>,
+    ) -> Option<String> {
         match &expr.kind {
             ExprKind::BinOp(op, lhs, rhs) => {
                 let lhs_is_param = matches!(lhs.as_ref().kind, ExprKind::Var(ref n) if n == param);
@@ -53312,12 +53326,19 @@ fn __futuruna_install_error_hook() {
                         op.as_str(),
                         ">=" | "<=" | ">" | "<" | "+" | "-" | "*" | "/" | "%"
                     ) {
-                        return Some("i64".to_string());
+                        let number = if self.expr_is_float(other)
+                            || matches!(&other.kind, ExprKind::Var(name) if floats.contains(name))
+                        {
+                            "f64"
+                        } else {
+                            "i64"
+                        };
+                        return Some(number.to_string());
                     }
                 }
                 // Recurse into both sides
-                self.infer_param_type_from_expr_usage(param, lhs)
-                    .or_else(|| self.infer_param_type_from_expr_usage(param, rhs))
+                self.infer_param_type_from_usage_in(param, lhs, floats)
+                    .or_else(|| self.infer_param_type_from_usage_in(param, rhs, floats))
             }
             ExprKind::App(func, args) => {
                 // Check if param is passed to a known Prolog function → inherit that type
@@ -53336,17 +53357,53 @@ fn __futuruna_install_error_hook() {
                 }
                 // Recurse into subexpressions
                 for a in args {
-                    if let Some(ty) = self.infer_param_type_from_expr_usage(param, a) {
+                    if let Some(ty) = self.infer_param_type_from_usage_in(param, a, floats) {
                         return Some(ty);
                     }
                 }
                 None
             }
             ExprKind::If(cond, then_br, else_br) => self
-                .infer_param_type_from_expr_usage(param, cond)
-                .or_else(|| self.infer_param_type_from_expr_usage(param, then_br))
-                .or_else(|| self.infer_param_type_from_expr_usage(param, else_br)),
-            ExprKind::UnOp(_, inner) => self.infer_param_type_from_expr_usage(param, inner),
+                .infer_param_type_from_usage_in(param, cond, floats)
+                .or_else(|| self.infer_param_type_from_usage_in(param, then_br, floats))
+                .or_else(|| self.infer_param_type_from_usage_in(param, else_br, floats)),
+            ExprKind::UnOp(_, inner) => self.infer_param_type_from_usage_in(param, inner, floats),
+            // A function body: the statements before a rebinding of `param`.
+            ExprKind::Block(statements) => {
+                let mut floats = floats.clone();
+                for statement in statements {
+                    let expression = match statement {
+                        Stmt::Expr(expression) => expression,
+                        Stmt::Bind(pattern, declared, expression) => {
+                            if let Some(ty) =
+                                self.infer_param_type_from_usage_in(param, expression, &floats)
+                            {
+                                return Some(ty);
+                            }
+                            if let Pat::Var(name) = pattern {
+                                if name == param {
+                                    return None;
+                                }
+                                let float = matches!(declared, Some(Ty::Name(ty)) if ty == "Float")
+                                    || self.expr_is_float(expression);
+                                if float {
+                                    floats.insert(name.clone());
+                                } else {
+                                    floats.remove(name);
+                                }
+                            }
+                            continue;
+                        }
+                        _ => continue,
+                    };
+                    if let Some(ty) =
+                        self.infer_param_type_from_usage_in(param, expression, &floats)
+                    {
+                        return Some(ty);
+                    }
+                }
+                None
+            }
             _ => None,
         }
     }

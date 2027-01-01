@@ -2,8 +2,20 @@
 -- expect-status: pass
 -- expect-stdout: 3
 -- expect-stdout: true
+-- expect-stdout: 2.5
+-- expect-stdout: 0.4
+-- expect-stdout: 2.5
 > add1(x) -> Int { x + 1 }
 > above(x, limit: Int) -> Bool { x * 2 > limit }
+> half(x) -> Float { x / 2.0 }
+> inverse(x) -> Float { 2.0 / x }
+> scaled(x) -> Float {
+    = factor = 0.5
+    x * factor
+}
 
 @ print(show(add1(2)))
 @ print(show(above(3, 5)))
+@ print(show(half(5.0)))
+@ print(show(inverse(5.0)))
+@ print(show(scaled(5.0)))
