@@ -28740,7 +28740,7 @@ fn build_rust_builtin_registry() -> BTreeMap<String, BuiltinDef> {
                 arity: 0,
                 impure: true,
                 deps: D,
-                rust_tpl: "{ use std::collections::hash_map::DefaultHasher; use std::hash::{Hash, Hasher}; let mut h = DefaultHasher::new(); std::time::SystemTime::now().hash(&mut h); (h.finish() as f64) / (u64::MAX as f64) }",
+                rust_tpl: "((__futuruna_rng_next() as f64) / (u64::MAX as f64))",
             },
         ),
         (
@@ -28749,7 +28749,7 @@ fn build_rust_builtin_registry() -> BTreeMap<String, BuiltinDef> {
                 arity: 1,
                 impure: true,
                 deps: D,
-                rust_tpl: "{ let __v = {0}.clone(); if __v.is_empty() {{ panic!(\"random_choice: empty list\") }} else {{ use std::collections::hash_map::DefaultHasher; use std::hash::{{Hash, Hasher}}; let mut h = DefaultHasher::new(); std::time::SystemTime::now().hash(&mut h); __v[h.finish() as usize % __v.len()].clone() }} }",
+                rust_tpl: "{ let __v = {0}.clone(); if __v.is_empty() { panic!(\"random_choice: empty list\") } else { let __i = __futuruna_rng_next() as usize % __v.len(); __v[__i].clone() } }",
             },
         ),
         (
@@ -28758,7 +28758,7 @@ fn build_rust_builtin_registry() -> BTreeMap<String, BuiltinDef> {
                 arity: 1,
                 impure: true,
                 deps: D,
-                rust_tpl: "{ let mut __v = {0}.clone(); use std::collections::hash_map::DefaultHasher; use std::hash::{{Hash, Hasher}}; let mut __seed = {{ let mut h = DefaultHasher::new(); std::time::SystemTime::now().hash(&mut h); h.finish() }}; for __i in (1..__v.len()).rev() {{ __seed ^= __seed << 13; __seed ^= __seed >> 7; __seed ^= __seed << 17; let __j = __seed as usize % (__i + 1); __v.swap(__i, __j); }} __v }",
+                rust_tpl: "{ let mut __v = {0}.clone(); for __i in (1..__v.len()).rev() { let __j = __futuruna_rng_next() as usize % (__i + 1); __v.swap(__i, __j); } __v }",
             },
         ),
         (
@@ -39331,6 +39331,21 @@ fn __futuruna_join(items: &[String], separator: &str) -> String {
 }
 fn __futuruna_map_remove<K: Ord, V>(map: &mut BTreeMap<K, V>, key: &K) {
     map.remove(key);
+}
+// random_float, random_choice and shuffle draw from one xorshift64 sequence
+// with the interpreter's seed, so a program makes the same choices in both.
+thread_local! {
+    static __FUTURUNA_RNG: std::cell::Cell<u64> = const { std::cell::Cell::new(0x12345678_9abcdef0) };
+}
+fn __futuruna_rng_next() -> u64 {
+    __FUTURUNA_RNG.with(|state| {
+        let mut s = state.get();
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        state.set(s);
+        s
+    })
 }
 "#,
         );

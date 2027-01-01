@@ -1,0 +1,14 @@
+-- expect-command: interp
+-- expect-status: pass
+-- expect-stdout: choice=10
+-- expect-stdout: float=true
+-- expect-stdout: shuffled=[2, 3, 1, 4]
+-- expect-stdout: again=30
+-- random_choice, random_float and shuffle draw from one seeded sequence, the same in
+-- compiled code, so roundtrip compares the outputs.
+= items = [10, 20, 30, 40, 50]
+
+@ print("choice=" + show(random_choice(items)))
+@ print("float=" + show(random_float() < 1.0))
+@ print("shuffled=" + show(shuffle([1, 2, 3, 4])))
+@ print("again=" + show(random_choice(items)))

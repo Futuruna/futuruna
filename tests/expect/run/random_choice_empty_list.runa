@@ -1,0 +1,7 @@
+-- expect-command: interp
+-- expect-status: fail
+-- expect-stderr: error: random_choice: empty list
+-- expect-stderr: random_choice_empty_list.runa:7:14
+= none: List(Int) = []
+
+@ print(show(random_choice(none)))

@@ -25967,7 +25967,8 @@ impl Interpreter {
                 // random_choice(list) → random element from list
                 let items = list_to_vec(args.first().unwrap_or(&Value::List(vec![])));
                 if items.is_empty() {
-                    Value::Unit
+                    // No element to choose; compiled code stops the same way.
+                    self.panic_or_calculation_fail("random_choice: empty list")
                 } else {
                     let mut s = self.rng_state;
                     s ^= s << 13;
