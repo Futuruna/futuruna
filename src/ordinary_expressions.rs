@@ -112,9 +112,29 @@ impl TypeChecker {
             return None;
         };
         let arity = self.functions.get(name).or_else(|| self.builtins.get(name));
-        (!self.var_defined(name)
+        // A relation with arguments; one that also takes none may be meant.
+        let relation = || {
+            let mut arities = self
+                .rule_arities
+                .range((name.clone(), 0)..=(name.clone(), usize::MAX))
+                .map(|(_, arity)| *arity)
+                .peekable();
+            arities.peek().is_some() && arities.all(|arity| arity > 0)
+        };
+        // Top-level functions are defined in the outermost scope; a name an
+        // inner scope or a top-level binding defines is a value that
+        // shadows them.
+        let value = match self.scopes.iter().rposition(|scope| scope.contains(name)) {
+            Some(0) => self
+                .reference_symbols
+                .get(name)
+                .is_some_and(|kinds| kinds.contains(&ProgramSymbolKind::Binding)),
+            Some(_) => true,
+            None => false,
+        };
+        (!value
             && !self.constructors.contains_key(name)
-            && arity.is_some_and(|arity| *arity > 0))
+            && (arity.is_some_and(|arity| *arity > 0) || arity.is_none() && relation()))
         .then_some(name.as_str())
     }
 

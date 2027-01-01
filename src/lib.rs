@@ -64187,7 +64187,12 @@ impl TypeChecker {
             }
             Stmt::Expr(expr) => {
                 self.reject_wildcard_value(expr, None);
-                if let Some(name) = self.bare_function_name(expr) {
+                // In a block the last expression is its value, so only a
+                // top-level statement names a function to no effect.
+                if let Some(name) = self
+                    .bare_function_name(expr)
+                    .filter(|_| self.scopes.len() == 1)
+                {
                     self.error_at_expr(
                         expr,
                         format!(
@@ -64948,6 +64953,22 @@ impl TypeChecker {
                         && !self.var_defined(name)
                         && !self.functions.contains_key(name)
                     {
+                        // A template no goal names collects nothing: the
+                        // interpreter answered `[]` and compiled code failed.
+                        if let ExprKind::Var(tvar) = &args[0].kind {
+                            let mut mentioned = false;
+                            walk_ast_expr(&args[1], &mut |child| {
+                                mentioned |= matches!(child, AstChild::Expr(expr) if matches!(&expr.kind, ExprKind::Var(name) if name == tvar));
+                            });
+                            if !mentioned && !self.var_defined(tvar) {
+                                self.error_at_expr(
+                                    &args[0],
+                                    format!(
+                                        "`{name}` collects `{tvar}`, but its goal never names `{tvar}`, so no answer gives it a value; use `{tvar}` in the goal or collect a variable the goal names"
+                                    ),
+                                );
+                            }
+                        }
                         self.push_scope();
                         // Define the template variable
                         if let ExprKind::Var(tvar) = &args[0].kind {
@@ -65564,6 +65585,14 @@ impl TypeChecker {
             }
         }
         for goal in goals {
+            if let Some(name) = self.bare_function_name(goal) {
+                self.error_at_expr(
+                    goal,
+                    format!(
+                        "goal `{name}` names a rule or function without its arguments; write `{name}(...)`"
+                    ),
+                );
+            }
             self.check_expr(goal, None);
         }
     }

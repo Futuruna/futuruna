@@ -1,0 +1,9 @@
+-- expect-command: run
+-- expect-status: pass
+-- expect-stdout: 3
+-- expect-stdout: true
+> add1(x) -> Int { x + 1 }
+> above(x, limit: Int) -> Bool { x * 2 > limit }
+
+@ print(show(add1(2)))
+@ print(show(above(3, 5)))

@@ -1,0 +1,8 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: goal `row` names a rule or function without its arguments; write `row(...)`
+-- expect-stderr-not: compiler bug
+| row("ann", "car")
+| anywhere(person) -> row(person, _), row
+
+@ print(show(findall(person, anywhere(person))))

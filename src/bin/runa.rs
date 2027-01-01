@@ -56609,17 +56609,28 @@ fn __futuruna_install_error_hook() {
                 } else {
                     self.emit_expr(rhs)
                 };
-                // Deref borrowed params in comparisons: &T == T → *param == T
-                if is_comparison {
-                    if let ExprKind::Var(n) = &lhs.as_ref().kind {
-                        if self.current_borrow_params.contains(n.as_str()) {
-                            l = format!("*{}", l);
-                        }
+                // Deref borrowed params in comparisons: &T == T → *param == T.
+                // Arithmetic reads a borrowed number by value too: checked
+                // Int arithmetic binds each operand as an `i64`
+                // (`> add1(x) -> Int { x + 1 }` borrows the untyped `x`).
+                let numeric_operand = |emitter: &mut Self, operand: &Expr| {
+                    [operand, expr].into_iter().any(|typed| {
+                        matches!(emitter.infer_expr_fir_ty(typed), FirTy::Int | FirTy::Float)
+                    })
+                };
+                let arithmetic_operator = matches!(op.as_str(), "+" | "-" | "*" | "/" | "%");
+                if let ExprKind::Var(n) = &lhs.as_ref().kind {
+                    if self.current_borrow_params.contains(n.as_str())
+                        && (is_comparison || arithmetic_operator && numeric_operand(self, lhs))
+                    {
+                        l = format!("*{}", l);
                     }
-                    if let ExprKind::Var(n) = &rhs.as_ref().kind {
-                        if self.current_borrow_params.contains(n.as_str()) {
-                            r = format!("*{}", r);
-                        }
+                }
+                if let ExprKind::Var(n) = &rhs.as_ref().kind {
+                    if self.current_borrow_params.contains(n.as_str())
+                        && (is_comparison || arithmetic_operator && numeric_operand(self, rhs))
+                    {
+                        r = format!("*{}", r);
                     }
                 }
                 // Futuruna uses = for equality; Rust uses ==

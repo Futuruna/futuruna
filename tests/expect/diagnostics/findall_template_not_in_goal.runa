@@ -1,0 +1,7 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `findall` collects `next`, but its goal never names `next`, so no answer gives it a value
+-- expect-stderr-not: compiler bug
+| link("b", "c")
+
+@ print(show(findall(next, link("b", other))))
