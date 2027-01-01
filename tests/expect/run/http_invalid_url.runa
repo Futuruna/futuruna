@@ -1,0 +1,11 @@
+-- expect-command: interp
+-- expect-status: pass
+-- expect-stdout: port=request to http://127.0.0.1:99999/ failed: invalid URL
+-- expect-stdout: scheme=request to nosuch://127.0.0.1/ failed: unsupported URL scheme
+-- An invalid URL reads the same in both execution modes.
+
+= port = http_get("http://127.0.0.1:99999/")
+= scheme = http_post("nosuch://127.0.0.1/", "{}")
+
+@ print("port=" + match port { | Ok(_) -> "ok" | Err(e) -> e })
+@ print("scheme=" + match scheme { | Ok(_) -> "ok" | Err(e) -> e })

@@ -18494,6 +18494,8 @@ fn runtime_http_request(url: &str, body: Option<&str>) -> Result<String, String>
     // Name and connection failures read the same in compiled code, whose
     // HTTP client is not curl.
     match output.status.code() {
+        Some(1) => return Err(format!("request to {url} failed: unsupported URL scheme")),
+        Some(3) => return Err(format!("request to {url} failed: invalid URL")),
         Some(6) => return Err(format!("request to {url} failed: cannot resolve host")),
         Some(7) => return Err(format!("request to {url} failed: cannot connect")),
         _ => {}
