@@ -1,0 +1,10 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: type `Tree` is declared inside function `size`; declare types at the top level or in a module
+-- expect-stderr-not: compiler bug
+> size(n: Int) -> Int {
+    # Tree = Leaf(value: Int)
+    n
+}
+
+@ print(show(size(1)))

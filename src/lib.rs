@@ -61332,6 +61332,11 @@ impl TypeChecker {
 
     /// Pass 2: check the program for errors
     pub fn check_program(&mut self, stmts: &[Stmt]) {
+        let user_statements = stmts
+            .iter()
+            .rposition(|stmt| matches!(stmt, Stmt::PreludeBoundary))
+            .map_or(stmts, |boundary| &stmts[boundary + 1..]);
+        self.reject_duplicate_type_declarations(user_statements);
         self.begin_scalar_literal_checks(stmts);
         self.infer_rule_call_site_param_types(stmts);
         self.check_rule_result_contracts(stmts);
@@ -64042,6 +64047,20 @@ impl TypeChecker {
                 field_meta,
                 ..
             }) => {
+                // A function body is not a namespace: the interpreter made the
+                // type global and compiled code kept it local, so other
+                // functions could not name it.
+                if let Some(function) = self
+                    .error_context
+                    .iter()
+                    .rev()
+                    .find_map(|context| context.strip_prefix("in function "))
+                {
+                    let function = function.to_string();
+                    self.error(format!(
+                        "type `{name}` is declared inside function {function}; declare types at the top level or in a module"
+                    ));
+                }
                 self.check_variant_names(name, variants);
                 self.check_reserved_type_name(name);
                 self.check_scalar_field_meta(variants, field_meta.as_deref());
@@ -65571,6 +65590,28 @@ impl TypeChecker {
                     guard,
                     format!("rule guard must return Bool, found {actual}"),
                 );
+            }
+        }
+    }
+
+    /// A second declaration of a type in one scope replaced the first: the
+    /// first type's constructors vanished (`undefined constructor `Red``), or
+    /// a repeated `# unit` passed unnoticed.
+    fn reject_duplicate_type_declarations(&mut self, stmts: &[Stmt]) {
+        let mut seen = std::collections::HashSet::new();
+        for stmt in stmts {
+            let Stmt::TypeDecl(declaration) = stmt else {
+                continue;
+            };
+            if matches!(declaration, TypeDecl::ImplBlock { .. }) {
+                continue;
+            }
+            // A rule scope may share its record type's name.
+            let name = type_decl_name(declaration);
+            if !seen.insert((std::mem::discriminant(declaration), name)) {
+                self.error(format!(
+                    "type `{name}` is declared twice in this scope; keep one declaration or rename one of them"
+                ));
             }
         }
     }

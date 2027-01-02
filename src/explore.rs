@@ -5254,7 +5254,7 @@ mod tests {
     find invalid_cases = all
 }
 "#,
-                "multiple declarations",
+                "is declared twice in this scope",
             ),
             (
                 r#"

@@ -1,0 +1,10 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: the body ends with a declaration, so it gives `()`, but function `sorted` expects `List(Int)`
+-- expect-stderr-not: compiler bug
+> sorted(items: List(Int)) -> List(Int) {
+    sort(items)
+    > inner(text: String) -> String { text }
+}
+
+@ print(show(sorted([2, 1])))

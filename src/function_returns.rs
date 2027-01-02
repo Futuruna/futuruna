@@ -352,6 +352,20 @@ impl TypeChecker {
                             Stmt::Expr(value) | Stmt::Bind(_, _, value) => {
                                 self.check_return_expression(name, &expected, value, &block_locals);
                             }
+                            // A declaration last leaves the block's value `()`:
+                            // the interpreter returned `()` where the
+                            // signature promised a value.
+                            Stmt::Defn(_) | Stmt::TypeDecl(_)
+                                if !self.return_types_compatible(&Ty::Unit, &expected) =>
+                            {
+                                self.error_at_expr(
+                                    expr,
+                                    format!(
+                                        "the body ends with a declaration, so it gives `()`, but {name} expects `{}`; end the body with the value to return",
+                                        Self::canonical_explore_ty_name(&expected),
+                                    ),
+                                );
+                            }
                             // Other statement forms have independent execution
                             // semantics, including propagation and Rust blocks.
                             _ => {}

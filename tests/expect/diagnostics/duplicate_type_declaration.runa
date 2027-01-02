@@ -1,0 +1,11 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: type `Color` is declared twice in this scope; keep one declaration or rename one of them
+-- expect-stderr: type `Ore` is declared twice in this scope
+-- expect-stderr-not: compiler bug
+# unit Ore "DKK øre"
+# unit Ore "DKK øre"
+# Color = Red
+# Color = Blue
+
+@ print(show(Blue))
