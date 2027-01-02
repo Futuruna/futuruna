@@ -1,0 +1,8 @@
+-- expect-command: interp
+-- expect-status: fail
+-- expect-stderr: enum_type variant "a,b" is not a constructor name; write a capitalized name such as "Red"
+-- roundtrip-skip: compiled code evaluates `@ comptime` while it compiles and reports the failure there
+@ comptime
+= Color = enum_type(["Red", "a,b"])
+
+@ print("unreachable")

@@ -1,0 +1,12 @@
+-- expect-command: run
+-- expect-status: pass
+-- expect-stdout: status=(4611686018427387904, ok, false)
+-- expect-stdout: negative=(-3, ok, true)
+-- A folded Int inside a tuple keeps its 64-bit type in compiled code.
+> status(code: Int) -> (Int, String, Bool) { (code, "ok", code < 400) }
+
+= s = status(4611686018427387904)
+= n = status(-3)
+
+@ print("status=" + show(s))
+@ print("negative=" + show(n))

@@ -35436,7 +35436,19 @@ impl RustCodegen {
         variant_parent: &BTreeMap<String, String>,
     ) -> (String, String) {
         match val {
-            Value::Int(n) => (format!("{}", n), "i64".to_string()),
+            // Suffixed: an unsuffixed literal in a tuple or list defaults to
+            // `i32` (`status(4611686018427387904)` folded to an out-of-range
+            // `i32`).
+            Value::Int(n) => {
+                let literal = if *n == i64::MIN {
+                    "i64::MIN".to_string()
+                } else if *n < 0 {
+                    format!("({n}i64)")
+                } else {
+                    format!("{n}i64")
+                };
+                (literal, "i64".to_string())
+            }
             Value::Float(v) if !v.is_finite() => {
                 let literal = if v.is_nan() {
                     "f64::NAN"
@@ -58549,7 +58561,7 @@ fn __futuruna_install_error_hook() {
         interp
             .eval_explicit_constant(expr, env)
             .unwrap_or_else(|message| {
-                eprintln!("comptime evaluation failed: {message}");
+                eprintln!("error: comptime evaluation failed: {message}");
                 std::process::exit(1);
             })
     }
@@ -68500,7 +68512,7 @@ fn main() {{
         let supported = Value::List(vec![Value::Int(1), Value::Int(2)]);
         assert_eq!(
             RustCodegen::value_to_supported_auto_comptime_literal(&supported, &BTreeMap::new()),
-            Some(("vec![1, 2]".to_string(), "Vec<i64>".to_string()))
+            Some(("vec![1i64, 2i64]".to_string(), "Vec<i64>".to_string()))
         );
     }
 

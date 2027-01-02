@@ -18454,6 +18454,11 @@ const HTTP_GET_TIMEOUT_SECONDS: u64 = 30;
 fn runtime_http_request(url: &str, body: Option<&str>) -> Result<String, String> {
     use std::io::Write;
     const STATUS_MARKER: &str = "\n__futuruna_http_status:";
+    // curl would read `example.org/x` as an http URL; compiled code's client
+    // needs the scheme, so both refuse it.
+    if !url.contains("://") {
+        return Err(format!("request to {url} failed: invalid URL"));
+    }
     let mut command = std::process::Command::new("curl");
     command.args([
         "--silent",
@@ -19586,6 +19591,11 @@ impl Interpreter {
     fn panic_or_calculation_fail(&self, message: impl Into<String>) -> Value {
         if self.checking_calculation {
             self.calculation_fail(message)
+        } else if self.evaluating_constant && self.ground_collection_limit.is_some() {
+            // Speculative compile-time folding gives up quietly, as failing
+            // arithmetic does there; the program reports the error when it
+            // runs.
+            self.ground_fail(message)
         } else {
             self.ordinary_runtime_fail(message.into())
         }
@@ -28214,7 +28224,19 @@ impl Interpreter {
                             _ => None,
                         }
                     })
-                    .collect();
+                    .collect::<Vec<(String, String)>>();
+                // A variant is a constructor: `enum_type(["a,b"])` would make
+                // a type no program can name, and compiled code fails on it.
+                if let Some((name, _)) = fields.iter().find(|(name, _)| {
+                    let mut characters = name.chars();
+                    !characters.next().is_some_and(char::is_uppercase)
+                        || !characters
+                            .all(|character| character.is_alphanumeric() || character == '_')
+                }) {
+                    return self.panic_or_calculation_fail(&format!(
+                        "enum_type variant {name:?} is not a constructor name; write a capitalized name such as \"Red\""
+                    ));
+                }
                 Value::TypeDef {
                     kind: "enum".into(),
                     fields,
