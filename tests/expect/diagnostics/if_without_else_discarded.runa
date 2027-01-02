@@ -1,0 +1,12 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: `if` without `else` here computes a value and discards it, because only a block's last expression is its result
+-- expect-stderr-not: compiler bug
+# Alert = Critical | Watch | Normal
+
+> classify(bpm: Int) -> Alert {
+    if bpm < 50 { Critical }
+    if bpm > 120 { Watch } else { Normal }
+}
+
+@ print(show(classify(40)))

@@ -1,0 +1,14 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: undefined variable `value`
+-- expect-stderr-not: compiler bug
+> sum_values(values: List(Int)) -> Int {
+    = total = 0
+    for value in values {
+        = total = total + value
+    }
+    = total = total + value
+    total
+}
+
+@ print(show(sum_values([1, 2, 3])))

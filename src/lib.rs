@@ -61173,9 +61173,9 @@ impl TypeChecker {
                 Stmt::Invariant { name, .. } => {
                     self.invariant_names.insert(name.clone());
                 }
-                Stmt::For(var, _, _) => {
-                    self.define_var(var);
-                }
+                // A loop variable exists only inside its loop (see the
+                // `Stmt::For` arm of `check_stmt`).
+                Stmt::For(..) => {}
                 Stmt::RustBlock(code) => {
                     // Register functions defined in @ rust { } blocks so the type
                     // checker doesn't reject calls to them. Parse fn signatures.
@@ -65124,6 +65124,7 @@ impl TypeChecker {
                 self.check_match_exhaustiveness(expr, subject_type.as_deref(), arms);
             }
             ExprKind::Block(stmts) => {
+                self.reject_discarded_block_values(stmts);
                 self.push_scope();
                 self.collect_nested_declarations(stmts);
                 self.check_stmt_sequence(stmts);
@@ -65571,6 +65572,57 @@ impl TypeChecker {
                     format!("rule guard must return Bool, found {actual}"),
                 );
             }
+        }
+    }
+
+    /// A value a block computes before its last expression is lost: only the
+    /// last expression is the block's result. `if bpm < 50 { Critical }`
+    /// above the final `if` reads like an early return but is not one.
+    fn reject_discarded_block_values(&mut self, stmts: &[Stmt]) {
+        let Some((_, leading)) = stmts.split_last() else {
+            return;
+        };
+        for stmt in leading {
+            let Stmt::Expr(expr) = stmt else { continue };
+            match &expr.kind {
+                ExprKind::If(_, then_branch, otherwise)
+                    if matches!(otherwise.kind, ExprKind::Unit)
+                        && otherwise.span.is_dummy()
+                        && self.is_plain_value(then_branch) =>
+                {
+                    self.error_at_expr(
+                        expr,
+                        "`if` without `else` here computes a value and discards it, because only a block's last expression is its result; write the cases as one `if ... else if ... else` expression".to_string(),
+                    );
+                }
+                _ if self.is_plain_value(expr) => {
+                    self.error_at_expr(
+                        expr,
+                        "this value is computed and discarded, because only a block's last expression is its result; remove it or make it the last expression".to_string(),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// A literal or a constructor built from plain values: an expression
+    /// with no effect, so computing it alone does nothing.
+    fn is_plain_value(&self, expr: &Expr) -> bool {
+        match &expr.kind {
+            ExprKind::Lit(_) => true,
+            ExprKind::Var(name) => self.constructors.contains_key(name),
+            ExprKind::App(callee, arguments) => {
+                matches!(&callee.kind, ExprKind::Var(name) if self.constructors.contains_key(name))
+                    && arguments.iter().all(|argument| {
+                        self.is_plain_value(argument)
+                            || matches!(argument.kind, ExprKind::Var(_) | ExprKind::BinOp(..))
+                    })
+            }
+            ExprKind::Block(stmts) => {
+                matches!(stmts.as_slice(), [Stmt::Expr(last)] if self.is_plain_value(last))
+            }
+            _ => false,
         }
     }
 

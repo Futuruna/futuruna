@@ -1,0 +1,10 @@
+-- expect-command: check
+-- expect-status: fail
+-- expect-stderr: this value is computed and discarded, because only a block's last expression is its result
+-- expect-stderr-not: compiler bug
+> answer() -> Option(Int) {
+    Some(1)
+    None
+}
+
+@ print(show(answer()))
